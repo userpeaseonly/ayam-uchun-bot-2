@@ -9,7 +9,6 @@
 .refined-ui main :where(.card):not(.catalog-card) { border-radius: 16px; border-color: #e8dce4; padding: 20px; margin-bottom: 16px; box-shadow: 0 3px 12px #571f3f03; }
 .refined-ui main .section-heading { gap: 10px; margin-bottom: 14px; }
 .refined-ui main .section-heading h2 { font-size: 17px; }
-.refined-ui main .back-link { font-size: 12px; min-height: 36px; margin-bottom: 12px; }
 .refined-ui main .badge { font-size: 10px; padding: 5px 8px; border-radius: 7px; }
 .refined-ui main .status-active { background: #f6eaf2; color: var(--plum); }
 .refined-ui main .status-published, .refined-ui main .alert.notice { background: var(--forest-light); color: var(--forest); }

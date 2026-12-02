@@ -1,0 +1,11 @@
+.part-feedback { display: grid; gap: .5rem; margin-block: .75rem; }
+.part-feedback p { margin: 0; display: grid; gap: .2rem; }
+.part-feedback span { font-size: .875rem; overflow-wrap: anywhere; }
+.part-correct { color: #285d48; }
+.part-incorrect { color: #923741; }
+.part-pending { color: #805614; }
+.result-cell.partial, .answer-status.partial { background: #fff1d7; color: #805614; }
+.result-dot.partial { background: #b47b24; }
+.part-key-editor { margin-block: .75rem; padding: .75rem; border: 1px solid var(--border, #e4dce1); border-radius: 12px; }
+.part-key-editor .option-editor { margin-bottom: .5rem; }
+.practice-feedback.practice-partial { border-color: #b47b24; }

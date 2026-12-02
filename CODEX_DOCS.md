@@ -10,7 +10,7 @@
 
 ### Core Problem Solved
 Traditional Telegram quiz bots only handle closed multiple-choice questions with flat points (e.g. 1 point each). This bot:
-1. **Versioned Rasch practice scoring**: New tests use dichotomous 1PL MML/EAP estimation and local-cohort T-scores with uncertainty disclosures. Migration 7 keeps all existing assessments on legacy tertile scoring. Never rescore finalized results. [Scoring contract and validation](docs/rasch-scoring.md) supersedes the legacy scoring descriptions below for `scoring_method=rasch_v1`.
+1. **Versioned Rasch practice scoring**: New tests use binary 1PL MML/EAP or multipart PCM MML/MAP/EAP estimation and local-cohort T-scores with uncertainty disclosures. Migration 7 keeps all existing assessments on legacy tertile scoring. Never rescore finalized results. [Scoring contract and validation](docs/rasch-scoring.md) supersedes the legacy scoring descriptions below for `scoring_method=rasch_v1`.
 2. **AI-Graded Open Questions**: Allows up to 9 open-ended text questions evaluated in Uzbek by DeepSeek / Gemini AI according to a custom teacher rubric.
 3. **Student-Friendly Submissions**: Parses answers flexibly from a single message (e.g. `1:A, 2:B, 3:D, 4: qizil ishton keldi...`).
 4. **Two-Stage Reveal**: Students get immediate ✅/❌ feedback upon submission, but exact points and leaderboard rankings remain hidden until the teacher officially finishes the test.
@@ -325,8 +325,10 @@ Production media is stored at `/data/media`, so back it up as well as SQLite.
 Optional Caddy HTTPS is enabled with the Compose `web` profile and `.env.web`.
 Full server and staging instructions are in README.
 
-Multipart policy: all required subparts must match the approved whole-question
-rubric to earn the parent’s fixed points. There is no partial credit. Separate
+Multipart policy (migration 9): grade each subpart independently using its own
+accepted answers/rubric or the shared rubric. a/b credit is 0, 0.5 or 1; blank
+parts earn zero. PCM uses integer correct-part categories, never fractional
+inputs to the binary estimator. Finalized results remain frozen. Separate
 answer-key PDF extraction is not implemented; bulk paste and manual key/rubric
 entry are supported. UI styling can be improved independently of these services.
 
@@ -355,7 +357,7 @@ Implemented platform behavior:
 
 ### Basirat exam-position practice
 
-`Mavzulashtirilgan` is a separate, untimed, repeatable practice bank grouped by
+`Mavzulashtirilgan testlar` is a separate, untimed, repeatable practice bank grouped by
 original exam question number. Only `ADMIN_IDS` curates brand-owned document
 tests into the single brand bank. Normal teachers' public/unlisted assessments
 remain available. Practice must not create exam submissions, timer attempts,
@@ -533,6 +535,15 @@ forest green marks final submission and accepted answers. Content entrance and
 press transitions respect reduced-motion preferences. Header and global
 navigation styles remain unchanged.
 
+The Testlar section chooser has a decorative, inline SVG study cat above the
+three section cards, including the coming-soon Rash card. `study-companion.tsx`
+limits it to two 2.4-second appearances per app opening (including home-page
+revisits): a random first card, then a random different card after 30 seconds
+of inactivity. Pointer, keyboard and scroll input
+cancel the appearance; hidden pages and reduced-motion preferences suppress it.
+The mascot is hidden from assistive technology and never intercepts clicks.
+No image download, AI request or animation library is involved.
+
 Student detail/assessment views hide global navigation. They retain explicit
 back actions, Telegram BackButton support, autosave, progress, question map,
 review, timer guards and correctness-first/delayed-final-score behavior.
@@ -633,3 +644,12 @@ prevent OS screenshots, screen recording, browser tools or extraction of already
 delivered media. Do not describe them as DRM or guaranteed download protection,
 or invent a Telegram screenshot-blocking API. Backend submission/ownership
 checks remain mandatory regardless of frontend restrictions.
+
+### Source transcription safeguards
+
+`services/transcription.py` runs on fresh and resumed extraction chunks.
+Apostrophe-like underscore tokens after Uzbek o/g are repaired only when the
+same source page's native text contains the matching apostrophe word and does
+not contain the original underscore token. Ambiguous tokens/replacement glyphs
+raise review warnings. No dictionary spell-check or silent published-test
+rewrite is permitted: intentional linguistic mistakes are exam content.

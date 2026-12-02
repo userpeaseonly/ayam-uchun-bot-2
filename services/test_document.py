@@ -33,6 +33,13 @@ class Option(ContentModel):
 class Part(ContentModel):
     id: str = Field(pattern=r"^[a-z]$")
     prompt: str = Field(min_length=1, max_length=10000)
+    rubric: str = Field(default="", max_length=10000)
+    accepted_answers: list[str] = Field(default_factory=list, max_length=50)
+
+    @field_validator('accepted_answers')
+    @classmethod
+    def nonempty_accepted_answers(cls, values):
+        return [value.strip() for value in values if value.strip()]
 
 
 class Passage(ContentModel):
@@ -87,10 +94,10 @@ class Question(ContentModel):
                 errors.append("qismlar faqat ochiq savolda mumkin.")
             if any(not o.text.strip() for o in self.options) and not self.media:
                 errors.append("bo'sh variantlarga matn yoki rasm kerak.")
-        elif self.options or (not self.rubric.strip() and not self.accepted_answers):
+        elif self.options or (not self.rubric.strip() and not self.accepted_answers and not self.parts):
             errors.append("ochiq savol mezonini kiriting va variantlarni olib tashlang.")
-        if self.parts and not self.rubric.strip():
-            errors.append("barcha qismlar uchun umumiy tekshirish mezoni kerak.")
+        if self.parts and any(not (p.rubric.strip() or p.accepted_answers or self.rubric.strip()) for p in self.parts):
+            errors.append("har bir qism uchun javob yoki umumiy tekshirish mezoni kerak.")
         return errors
 
 
@@ -138,7 +145,7 @@ def student_document(document: dict) -> dict:
         "questions": [
             {"number": q.number, "kind": q.kind, "text": q.text,
              "options": [o.model_dump() for o in q.options], "passage_id": q.passage_id,
-             "parts": [p.model_dump() for p in q.parts],
+             "parts": [{"id": p.id, "prompt": p.prompt} for p in q.parts],
              "media": [m.asset_id for m in q.media if m.asset_id]}
             for q in sorted(parsed.questions, key=lambda q: q.number)
         ],

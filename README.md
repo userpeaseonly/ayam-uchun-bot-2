@@ -10,7 +10,7 @@ Telegram bot built with **aiogram 3**, **aiosqlite**, and **DeepSeek / Gemini** 
    - Ochiq savollar uchun o'qituvchi maxsus ko'rsatma (rubric) kiritadi va ular **DeepSeek AI** (yoki Gemini) yordamida o'zbek tilida xolis baholanadi.
 
 2. **Yangi testlarda Rash modeli asosidagi mashq natijasi**:
-   - Savol qiyinligi va o‘quvchi bilim darajasi 1PL Rasch modeli (MML/EAP) bilan baholanadi.
+   - Savol qiyinligi va o‘quvchi bilim darajasi Rash modeli bilan baholanadi: 0/1 uchun 1PL MML/EAP, a/b uchun qisman javob modeli (PCM).
    - Test yakunlangach, guruhga nisbiy T-ball va teng natijalar uchun teng o‘rin ko‘rsatiladi.
    - Ma’lumot yetarli bo‘lmasa, to‘g‘ri javoblar saqlanadi, taxminiy ball yaratilmaydi.
    - Bu rasmiy sertifikat bali emas; kichik guruhlar va noaniqlik haqida ogohlantirish beriladi.
@@ -53,13 +53,13 @@ Telegram bot built with **aiogram 3**, **aiosqlite**, and **DeepSeek / Gemini** 
 
 ## O'rnatish va Ishga Tushirish
 
-### Mavzulashtirilgan mashqlar
+### Mavzulashtirilgan testlar mashqlar
 
-**Testlar → Mavzulashtirilgan** bo‘limida o‘quvchi imtihondagi savol raqamini
+**Testlar → Mavzulashtirilgan testlar** bo‘limida o‘quvchi imtihondagi savol raqamini
 tanlab, turli Basirat testlarining shu raqamdagi savollarini vaqtsiz ishlaydi.
 Javoblar saqlanadi; har savolda tekshirish, qayta ishlash va Oldingi/Keyingi bor.
 Basirat administratori (`ADMIN_IDS`) tekshirib nashr qilgan testini kabinetdagi
-**Mavzulashtirilgan → Basirat mashqlarida ko‘rsatish** orqali bankka qo‘shadi.
+**Mavzulashtirilgan testlar → Basirat mashqlarida ko‘rsatish** orqali bankka qo‘shadi.
 [To‘liq qo‘llanma](docs/practice-bank.md).
 
 ### 1. Muhitni sozlash
@@ -597,8 +597,8 @@ HTTPS origin so the bot can link back to the draft.
 
 Question limits remain 5–44 numbered questions and at most nine open parents.
 Matching questions can have A–F options. a)/b) fields stay inside one numbered
-open question. **All subparts must be correct to earn the parent question's
-points; partial credit is not implemented.** AI does not establish official keys.
+open question. **a/b qismlar mustaqil tekshiriladi: bittasi to‘g‘ri — 0.5 xom ulush,
+ikkalasi to‘g‘ri — 1. Rash bahosida qisman javob modeli qo‘llanadi.** AI does not establish official keys.
 Paste bulk closed keys (`1:A, 2:F`) or enter them in the editor; enter open rubrics
 manually. Separate answer-key PDF extraction is not included in this release.
 
@@ -707,3 +707,13 @@ The concurrent submission test does not measure AI throughput or API quotas.
 References: [Compose in production](https://docs.docker.com/compose/how-tos/production/),
 [SQLite backup API](https://www.sqlite.org/backup.html),
 [Hetzner Volume backup scope](https://docs.hetzner.com/cloud/volumes/overview/).
+
+### Import matnining aniqligi
+
+PDF sahifalari yuqoriroq sifatda uzatiladi. AI ko‘rinib turgan apostroflarni
+saqlaydi; `qo_shimcha` kabi buzilishlar faqat manba matni tasdiqlasa tuzatiladi.
+Noaniq belgilar o‘qituvchiga tekshirish ogohlantirishi sifatida ko‘rsatiladi.
+Imtihondagi ataylab berilgan imlo/uslub xatolari, bo‘sh joylar va matematik
+belgilar avtomatik to‘g‘rilanmaydi. Rasmli manbada ishonchli matn qatlami bo‘lmasa,
+o‘qituvchi asl sahifa bilan solishtiradi. Avval nashr qilingan savollar o‘zgarmaydi;
+ularni tahrirlash yoki qayta import qilib tekshirish kerak.

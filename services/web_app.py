@@ -340,7 +340,7 @@ async def override(request):
     data = await body(request)
     if type(data.get("correct")) is not bool or not isinstance(data.get("feedback", ""), str):
         raise platform.PlatformError("Baho true/false bo'lishi kerak.")
-    await platform.override_answer(int(request.match_info["test_id"]), user(request)["id"], int(request.match_info["answer_id"]), data["correct"], data.get("feedback", ""))
+    await platform.override_answer(int(request.match_info["test_id"]), user(request)["id"], int(request.match_info["answer_id"]), data["correct"], data.get("feedback", ""), data.get("part_id"))
     return web.json_response({"ok": True})
 
 

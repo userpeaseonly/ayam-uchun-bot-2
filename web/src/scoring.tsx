@@ -20,6 +20,8 @@ export function ScoringNotice({ scoring }: { scoring?: Scoring }) {
       {warnings.includes('low_reliability') && <p>Ushbu natijaning o‘lchash aniqligi past. Uni yakuniy bilim darajasi deb qabul qilmang.</p>}
       {warnings.includes('item_misfit') && <p>Ayrim savollar statistik tekshiruvga muhtoj.</p>}
       {warnings.includes('nonconvergence') && <p>Hisoblash barqaror yechimga kelmadi. Ball ko‘rsatilmagan.</p>}
+      {warnings.includes('regularized_steps') && <p>a/b qismlar uchun qisman javob modeli qo‘llandi. Kam kuzatilgan toifalar uchun yumshoq statistik cheklov ishlatiladi.</p>}
+      {warnings.includes('sparse_categories') && <p>Ayrim qisman javob toifalarida kuzatuvlar kam. Qism qiyinligi taxmini noaniqroq.</p>}
     </details>
   </section>;
 }

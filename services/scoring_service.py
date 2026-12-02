@@ -15,22 +15,38 @@ async def _score_rasch(db, test_id, questions, submissions, answers):
     from services.rasch import calibrate
 
     by_submission = {s["id"]: {} for s in submissions}
+    maxima = [len(json.loads(q['content_json'] or '{}').get('parts', [])) or 1 for q in questions]
+    capacities = {q['id']: cap for q, cap in zip(questions, maxima)}
     for answer in answers:
-        by_submission[answer["submission_id"]][answer["question_id"]] = int(answer["is_correct"] == 1)
+        grades = json.loads(answer.get('part_grades_json') or '[]')
+        if capacities[answer['question_id']] > 1 and (len(grades) != capacities[answer['question_id']] or any(g['correct'] is None for g in grades)):
+            from services.platform_service import PlatformError
+            raise PlatformError('a/b qismlar hali alohida tekshirilmagan. Tekshirish tugashini kuting.', 409)
+        by_submission[answer["submission_id"]][answer["question_id"]] = (sum(g['correct'] is True for g in grades)
+            if grades else int(answer["is_correct"] == 1))
     matrix = [[by_submission[s["id"]][q["id"]] for q in questions] for s in submissions]
     # Keep Telegram/API event handling responsive during numerical estimation.
     # The transaction fixes the cohort and settled grades throughout scoring.
-    snapshot = await asyncio.to_thread(calibrate, matrix, item_count=len(questions))
+    if any(cap > 1 for cap in maxima):
+        from services.partial_credit import calibrate as calibrate_pcm
+        snapshot = await asyncio.to_thread(calibrate_pcm, matrix, maxima=maxima)
+    else:
+        snapshot = await asyncio.to_thread(calibrate, matrix, item_count=len(questions))
     snapshot["created_at"] = datetime.now(timezone.utc).isoformat()
-    snapshot["response_digest"] = hashlib.sha256(json.dumps(matrix, separators=(',', ':')).encode()).hexdigest()
+    snapshot["category_maxima"] = maxima
+    snapshot["response_digest"] = hashlib.sha256(json.dumps([maxima, matrix], separators=(',', ':')).encode()).hexdigest()
     for item, question in zip(snapshot["items"], questions):
         item["question_id"] = question["id"]
-    for person, submission in zip(snapshot["persons"], submissions):
+    for person, submission, row in zip(snapshot["persons"], submissions, matrix):
         person["submission_id"] = submission["id"]
-    ordered = sorted(snapshot["persons"], key=lambda p: -p["raw"])
+        person['full_correct'] = sum(x == cap for x, cap in zip(row, maxima))
+        person['raw_credit'] = sum(x / cap for x, cap in zip(row, maxima))
+    # Only informative categories contribute to theta; constant items cannot
+    # break ties. Rank the unrounded estimate, never the rounded display value.
+    ordered = sorted(snapshot["persons"], key=lambda p: -(p['theta'] or 0))
     ranks = {}
     for index, person in enumerate(ordered, 1):
-        ranks.setdefault(person["raw"], index)
+        ranks.setdefault(person['theta'], index)
     await db.executemany("""UPDATE questions SET correct_count = ?, assigned_tier = 'rasch',
         assigned_points = NULL, difficulty_logit = ?, infit = ? WHERE id = ?""",
         [(item["correct"], item["difficulty"], item["infit"], item["question_id"])
@@ -38,9 +54,9 @@ async def _score_rasch(db, test_id, questions, submissions, answers):
     # A T-score is not additive. Do not pretend it awards per-answer points.
     await db.executemany("UPDATE answers SET points_awarded = NULL WHERE id = ?", [(a["id"],) for a in answers])
     await db.executemany("""UPDATE submissions SET total_correct = ?, total_score = ?, rank = ?,
-        rasch_theta = ?, rasch_se = ? WHERE id = ?""",
-        [(p["raw"], round(p["score"], 2) if p["score"] is not None else None,
-          ranks[p["raw"]] if p["score"] is not None else None, p["theta"], p["se"], p["submission_id"])
+        rasch_theta = ?, rasch_se = ?, raw_credit = ? WHERE id = ?""",
+        [(p['full_correct'], round(p["score"], 2) if p["score"] is not None else None,
+          ranks[p['theta']] if p["score"] is not None else None, p["theta"], p["se"], p['raw_credit'], p["submission_id"])
          for p in snapshot["persons"]])
     await db.execute("UPDATE tests SET scoring_json = ? WHERE id = ?",
                      (json.dumps(snapshot, allow_nan=False, separators=(',', ':')), test_id))
@@ -165,7 +181,8 @@ async def run_test_analytics_and_scoring(test_id: int, *, finish=False, owner_id
         totals = {s["id"]: [0, 0.0] for s in submissions}
         answer_updates = []
         for answer in all_answers:
-            earned = points[answer["question_id"]] if answer["is_correct"] == 1 else 0.0
+            credit = answer['credit'] if answer.get('credit') is not None else int(answer['is_correct'] == 1)
+            earned = points[answer["question_id"]] * credit
             totals[answer["submission_id"]][0] += int(answer["is_correct"] == 1)
             totals[answer["submission_id"]][1] += earned
             answer_updates.append((earned, answer["id"]))

@@ -87,7 +87,7 @@ async def test_durable_open_check_retries_and_no_ai_duplicate(platform_db, monke
     await practice.set_source(test['id'], 111, True)
     q = await practice.open_number(5, 9001)
     with pytest.raises(platform.PlatformError):
-        await practice.check_answer(q['id'], 9001, {'a': 'suv'}, 0, uuid.uuid4().hex)
+        await practice.check_answer(q['id'], 9001, {'a': ''}, 0, uuid.uuid4().hex)
     key = uuid.uuid4().hex
     result = await practice.check_answer(q['id'], 9001, {'a': 'suv', 'b': 'havo'}, 0, key)
     assert result['check']['status'] == 'pending' and result['check']['correct'] is None
@@ -112,9 +112,9 @@ async def test_durable_open_check_retries_and_no_ai_duplicate(platform_db, monke
     await execute_job(claimed)
     finished = await practice.question(q['id'], 9001)
     assert finished['check']['status'] == 'done' and finished['check']['correct'] is True
-    assert 'suv' in model.await_args.args[2] and 'havo' in model.await_args.args[2]
-    assert 'Birinchi' in model.await_args.args[1] and 'Ikkalasi ham' in model.await_args.args[1]
-    assert model.await_count == 2
+    assert [call.args[2] for call in model.await_args_list] == ['suv', 'suv', 'havo']
+    assert 'Ikkinchi' in model.await_args.args[1] and 'mustaqil' in model.await_args.args[1]
+    assert model.await_count == 3
     with pytest.raises(platform.PlatformError):
         await practice.retry_check(q['id'], 9002)
 

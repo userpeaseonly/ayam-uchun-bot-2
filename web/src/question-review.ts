@@ -11,8 +11,8 @@ export function questionIssues(question: Question, passageIds: string[]): string
     if (!question.media.length && question.options.some(option => !option.text.trim())) issues.push('Variantlar matnini to‘ldiring.');
   } else {
     if (question.options.length) issues.push('Ochiq savoldan variantlarni olib tashlang.');
-    if (!question.rubric.trim() && !question.accepted_answers.some(answer => answer.trim())) issues.push('Javob yoki tekshirish mezonini kiriting.');
-    if (question.parts.length && !question.rubric.trim()) issues.push('Barcha qismlar uchun tekshirish mezonini kiriting.');
+    if (!question.parts.length && !question.rubric.trim() && !question.accepted_answers.some(answer => answer.trim())) issues.push('Javob yoki tekshirish mezonini kiriting.');
+    if (question.parts.some(part => !question.rubric.trim() && !part.rubric?.trim() && !part.accepted_answers?.some(answer => answer.trim()))) issues.push('Har bir qism uchun javob yoki tekshirish mezonini kiriting.');
   }
   return issues;
 }

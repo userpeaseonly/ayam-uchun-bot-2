@@ -276,11 +276,19 @@ async def insert_submission(db, test, user, answers, *, auto=False):
                     status = "pending"
             else:
                 status = "pending"
-        answer_rows.append((sub_id, q["id"], text, correct, status))
-    await db.executemany("INSERT INTO answers(submission_id, question_id, user_answer, is_correct, grading_status) VALUES (?, ?, ?, ?, ?)", answer_rows)
+        part_grades = None
+        credit = float(correct) if status == 'done' else None
+        if content.get('parts'):
+            from services.answer_grading import initial_parts, outcome
+            values = value if isinstance(value, dict) else {}
+            grades = initial_parts(content, values)
+            correct, status, credit = outcome(grades)
+            part_grades = json.dumps(grades)
+        answer_rows.append((sub_id, q["id"], text, correct, status, json.dumps(value), part_grades, credit))
+    await db.executemany("INSERT INTO answers(submission_id, question_id, user_answer, is_correct, grading_status, answer_json, part_grades_json, credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", answer_rows)
     pending = await rows(db, "SELECT id FROM answers WHERE submission_id = ? AND grading_status = 'pending'", (sub_id,))
     await db.executemany("INSERT INTO jobs(kind, target) VALUES ('grade', ?)", [(str(a["id"]),) for a in pending])
-    await db.execute("UPDATE submissions SET total_correct = (SELECT COUNT(*) FROM answers WHERE submission_id = ? AND is_correct = 1) WHERE id = ?", (sub_id, sub_id))
+    await db.execute("UPDATE submissions SET total_correct = (SELECT COUNT(*) FROM answers WHERE submission_id = ? AND is_correct = 1), raw_credit = (SELECT SUM(COALESCE(credit,is_correct,0)) FROM answers WHERE submission_id = ?) WHERE id = ?", (sub_id, sub_id, sub_id))
     await db.execute("DELETE FROM answer_drafts WHERE test_id = ? AND user_id = ?", (test_id, user_id))
     if auto:
         await db.execute("UPDATE submissions SET auto_submitted = 1 WHERE id = ?", (sub_id,))
@@ -294,16 +302,16 @@ async def submission_result(test_id, user_id):
         if not sub:
             return None
         test = await one(db, "SELECT * FROM tests WHERE id = ?", (test_id,))
-        answers = await rows(db, "SELECT q.question_num AS number, q.content_json, a.is_correct, a.grading_status FROM answers a JOIN questions q ON q.id = a.question_id WHERE a.submission_id = ? ORDER BY q.question_num", (sub["id"],))
+        answers = await rows(db, "SELECT q.question_num AS number, q.content_json, a.is_correct, a.grading_status, a.credit, a.part_grades_json FROM answers a JOIN questions q ON q.id = a.question_id WHERE a.submission_id = ? ORDER BY q.question_num", (sub["id"],))
     result = {"id": sub["id"], "auto_submitted": bool(sub["auto_submitted"]), "answers": [{"number": a["number"], "status": a["grading_status"],
-               "correct": bool(a["is_correct"]) if a["grading_status"] == "done" else None} for a in answers]}
+               "correct": bool(a["is_correct"]) if a["grading_status"] == "done" else None, "credit": a["credit"], "parts": json.loads(a["part_grades_json"] or "[]")} for a in answers]}
     # Submission, including automatic expiry, unlocks only this session's audio.
     for answer, row in zip(result["answers"], answers):
         audio = json.loads(row["content_json"] or '{}').get('explanation_audio')
         if audio:
             answer['explanation_audio_url'] = f"/api/tests/{test['public_id']}/explanations/{audio}"
     if test["status"] == "finished":
-        result.update(score=sub["total_score"], rank=sub["rank"], total_correct=sub["total_correct"])
+        result.update(score=sub["total_score"], rank=sub["rank"], total_correct=sub["total_correct"], raw_credit=sub["raw_credit"])
         from services.rasch import public_scoring
         result["scoring"] = public_scoring(test)
     return result
@@ -319,6 +327,8 @@ async def teacher_results(test_id, owner_id):
         submissions = await rows(db, "SELECT * FROM submissions WHERE test_id = ? ORDER BY rank IS NULL, rank, submitted_at, id", (test_id,))
         answers = await rows(db, "SELECT a.*, q.question_num FROM answers a JOIN questions q ON q.id = a.question_id WHERE q.test_id = ? ORDER BY a.submission_id, q.question_num", (test_id,))
         questions = await rows(db, "SELECT * FROM questions WHERE test_id = ? ORDER BY question_num", (test_id,))
+    for answer in answers:
+        answer["parts"] = json.loads(answer.pop("part_grades_json") or "[]")
     test.pop("document_json", None)
     from services.rasch import public_scoring
     scoring = public_scoring(test)
@@ -329,7 +339,7 @@ async def teacher_results(test_id, owner_id):
     return {"test": test, "submissions": submissions, "answers": answers, "questions": questions, "scoring": scoring}
 
 
-async def override_answer(test_id, owner_id, answer_id, correct, feedback):
+async def override_answer(test_id, owner_id, answer_id, correct, feedback, part_id=None):
     async with get_db_connection() as db:
         await db.execute("BEGIN IMMEDIATE")
         test = await one(db, "SELECT * FROM tests WHERE id = ?", (test_id,))
@@ -339,9 +349,26 @@ async def override_answer(test_id, owner_id, answer_id, correct, feedback):
         answer = await one(db, "SELECT a.* FROM answers a JOIN questions q ON q.id = a.question_id WHERE a.id = ? AND q.test_id = ?", (answer_id, test_id))
         if not answer:
             raise PlatformError("Javob topilmadi.", 404)
-        await db.execute("UPDATE answers SET is_correct = ?, grading_status = 'done', ai_feedback = ? WHERE id = ?", (int(correct), feedback[:2000], answer_id))
-        await db.execute("UPDATE jobs SET status = 'done' WHERE kind = 'grade' AND target = ?", (str(answer_id),))
-        await db.execute("UPDATE submissions SET total_correct = (SELECT COUNT(*) FROM answers WHERE submission_id = ? AND is_correct = 1) WHERE id = ?", (answer["submission_id"], answer["submission_id"]))
+        question = await one(db, 'SELECT content_json FROM questions WHERE id=?', (answer['question_id'],))
+        content = json.loads(question['content_json'] or '{}')
+        grades = None
+        status, credit, full = 'done', float(correct), int(correct)
+        if content.get('parts'):
+            from services.answer_grading import initial_parts, outcome, unpack_answer
+            grades = json.loads(answer['part_grades_json']) if answer['part_grades_json'] else initial_parts(content, unpack_answer(content, answer['user_answer'], answer.get('answer_json')))
+            if part_id is not None and part_id not in [g['id'] for g in grades]:
+                raise PlatformError('Qism topilmadi.')
+            for grade in grades:
+                if part_id is None or grade['id'] == part_id:
+                    grade.update(correct=correct, feedback=feedback[:2000])
+            full, status, credit = outcome(grades)
+        elif part_id is not None:
+            raise PlatformError('Bu savolda qismlar yo‘q.')
+        await db.execute('UPDATE answers SET is_correct=?,grading_status=?,credit=?,part_grades_json=?,ai_feedback=? WHERE id=?',
+                         (full, status, credit, json.dumps(grades) if grades else None, feedback[:2000], answer_id))
+        if status == 'done':
+            await db.execute("UPDATE jobs SET status = 'done' WHERE kind = 'grade' AND target = ?", (str(answer_id),))
+        await db.execute("UPDATE submissions SET total_correct = (SELECT COUNT(*) FROM answers WHERE submission_id = ? AND is_correct = 1), raw_credit = (SELECT SUM(COALESCE(credit,is_correct,0)) FROM answers WHERE submission_id = ?) WHERE id = ?", (answer["submission_id"], answer["submission_id"], answer["submission_id"]))
         await db.commit()
 
 

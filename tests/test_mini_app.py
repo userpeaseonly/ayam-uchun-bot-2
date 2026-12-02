@@ -51,7 +51,7 @@ def document_data():
                           "answer": "F" if number == 4 else "A", "reviewed": True,
                           "passage_id": "p1_1" if number == 2 else None})
     questions.append({"number": 5, "kind": "open", "text": "Ikki qismli savol", "parts": [{"id": "a", "prompt": "Birinchi"}, {"id": "b", "prompt": "Ikkinchi"}],
-                      "rubric": "a) suv, b) havo. Ikkalasi ham to'g'ri bo'lishi shart.", "reviewed": True})
+                      "rubric": "a) suv, b) havo. Har bir qismni mustaqil baholang.", "reviewed": True})
     return Document.model_validate({"title": "Ona tili", "passages": [{"id": "p1_1", "title": "PAXTA", "text": "Qasddan xato yozilgan matn."}], "questions": questions}).model_dump()
 
 
@@ -118,7 +118,7 @@ async def test_migration_upgrades_legacy_tables(tmp_path, monkeypatch):
     await init_db()
     assert (await get_test_by_id(1))["title"] == "Existing test"
     async with get_db_connection() as db:
-        assert (await platform.rows(db, "PRAGMA table_info(answers)"))[-1]["name"] == "grading_status"
+        assert {"grading_status", "credit", "part_grades_json", "answer_json"} <= {c["name"] for c in await platform.rows(db, "PRAGMA table_info(answers)")}
 
 
 @pytest.mark.asyncio
@@ -208,15 +208,23 @@ async def test_drafts_revision_lock_and_submission_freeze(platform_db):
 
 
 @pytest.mark.asyncio
-async def test_partial_multipart_is_incorrect_without_billing_ai(platform_db):
+async def test_partial_multipart_grades_only_nonblank_part(platform_db, monkeypatch):
     test = await published_test()
     partial = answers()
     partial["5"] = {"a": "suv"}
     await platform.submit_answers(test["id"], {"id": 9001}, partial)
     result = await platform.submission_result(test["id"], 9001)
-    assert result["answers"][-1]["correct"] is False
-    async with get_db_connection() as db:
-        assert not await platform.one(db, "SELECT * FROM jobs WHERE kind = 'grade'")
+    assert result["answers"][-1]["correct"] is None
+    from services.job_worker import ai_evaluator
+    evaluator = AsyncMock(return_value=(True, 'a) to‘g‘ri'))
+    monkeypatch.setattr(ai_evaluator, 'evaluate_open_answer', evaluator)
+    await execute_job(await claim_job())
+    result = await platform.submission_result(test['id'], 9001)
+    last = result['answers'][-1]
+    assert last['credit'] == .5 and [p['correct'] for p in last['parts']] == [True, False]
+    assert 'score' not in result and 'rank' not in result
+    evaluator.assert_awaited_once()
+    assert evaluator.await_args.args[2] == 'suv'
 
 
 @pytest.mark.asyncio

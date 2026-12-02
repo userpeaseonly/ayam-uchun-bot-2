@@ -125,9 +125,10 @@ async def question(item_id, user_id):
     if check:
         result['check'] = {'id': check['id'], 'answer': json.loads(check['answer_json']),
                            'status': 'failed' if check['job_status'] == 'failed' and check['status'] == 'pending' else check['status'],
-                           'correct': bool(check['is_correct']) if check['status'] == 'done' else None, 'feedback': check['feedback']}
+                           'correct': bool(check['is_correct']) if check['status'] == 'done' else None,
+                           'credit': check['credit'], 'parts': json.loads(check['part_grades_json'] or '[]'), 'feedback': check['feedback']}
         result['solution'] = {'answer': q['answer'], 'accepted_answers': q['accepted_answers'],
-                              'rubric': q['rubric'] if q['kind'] == 'open' else '',
+                              'rubric': q['rubric'] if q['kind'] == 'open' else '', 'parts': q['parts'],
                               'audio_url': f"/api/practice/items/{item_id}/assets/{q['explanation_audio']}" if q.get('explanation_audio') else None}
     return result
 
@@ -177,8 +178,8 @@ async def check_answer(item_id, user_id, answer, revision, request_key):
             if prior['item_id'] != item_id or prior['answer_json'] != encoded:
                 raise PlatformError('Bu so‘rov boshqa javob uchun ishlatilgan.', 409)
         else:
-            if not cleaned or isinstance(cleaned, dict) and not all(cleaned.values()):
-                raise PlatformError('Tekshirish uchun barcha qismlarga javob yozing.')
+            if not cleaned or isinstance(cleaned, dict) and not any(cleaned.values()):
+                raise PlatformError('Tekshirish uchun javob yozing.')
             count = await one(db, 'SELECT COUNT(*) AS n FROM practice_checks WHERE user_id=? AND created_at>?', (user_id, time.time() - 60))
             if count['n'] >= 30:
                 raise PlatformError('Juda ko‘p so‘rov. Birozdan keyin davom eting.', 429)
@@ -192,8 +193,14 @@ async def check_answer(item_id, user_id, answer, revision, request_key):
                 status = 'pending'
             else:
                 correct = 0
-            cursor = await db.execute('''INSERT INTO practice_checks(user_id,item_id,request_key,answer_json,status,is_correct,created_at)
-                VALUES (?,?,?,?,?,?,?)''', (user_id, item_id, request_key, encoded, status, correct, time.time()))
+            grades = None
+            credit = float(correct) if status == 'done' else None
+            if q['parts']:
+                from services.answer_grading import initial_parts, outcome
+                grades = initial_parts(q, cleaned)
+                correct, status, credit = outcome(grades)
+            cursor = await db.execute('''INSERT INTO practice_checks(user_id,item_id,request_key,answer_json,status,is_correct,created_at,part_grades_json,credit)
+                VALUES (?,?,?,?,?,?,?,?,?)''', (user_id, item_id, request_key, encoded, status, correct, time.time(), json.dumps(grades) if grades else None, credit))
             await db.execute('UPDATE practice_progress SET last_check_id=? WHERE user_id=? AND item_id=?', (cursor.lastrowid, user_id, item_id))
             if status == 'pending':
                 await db.execute("INSERT INTO jobs(kind,target) VALUES ('practice_grade',?)", (str(cursor.lastrowid),))
@@ -210,14 +217,27 @@ async def grade_check(check_id):
         return
     q = json.loads(record['question_json'])
     passage = json.loads(record['passage_json']) if record['passage_json'] else None
+    answer = json.loads(record['answer_json'])
+    if q['parts']:
+        from services.answer_grading import initial_parts, evaluate_part, outcome
+        grades = json.loads(record['part_grades_json']) if record['part_grades_json'] else initial_parts(q, answer)
+        for grade in grades:
+            if grade['correct'] is None:
+                correct, feedback = await evaluate_part(ai_evaluator, q, grade['id'], answer[grade['id']], passage)
+                grade.update(correct=bool(correct), feedback=feedback)
+            correct, status, credit = outcome(grades)
+            async with get_db_connection() as db:
+                await db.execute("UPDATE practice_checks SET status=?,is_correct=?,credit=?,part_grades_json=? WHERE id=? AND status='pending'",
+                                 (status, correct, credit, json.dumps(grades), check_id))
+                await db.commit()
+        return
     rubric = f"Savol: {q['text']}\nQismlar: {json.dumps(q['parts'], ensure_ascii=False)}\nO‘qituvchi mezoni: {q['rubric']}"
     if passage:
         rubric += '\nUmumiy matn: ' + passage['text']
-    answer = json.loads(record['answer_json'])
     correct, feedback = await ai_evaluator.evaluate_open_answer(q['number'], rubric,
         json.dumps(answer, ensure_ascii=False) if isinstance(answer, dict) else answer)
     async with get_db_connection() as db:
-        await db.execute("UPDATE practice_checks SET status='done',is_correct=?,feedback=? WHERE id=? AND status='pending'", (int(correct), feedback, check_id))
+        await db.execute("UPDATE practice_checks SET status='done',is_correct=?,credit=?,feedback=? WHERE id=? AND status='pending'", (int(correct), float(correct), feedback, check_id))
         await db.commit()
 
 

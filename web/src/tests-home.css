@@ -1,0 +1,28 @@
+.test-sections { display:grid; gap:32px; padding-top:14px; }
+.test-section-slot { position:relative; isolation:isolate; }
+button.test-section-entry { margin:0; min-height:84px; padding:16px; }
+.test-section-slot > button { position:relative; z-index:1; }
+.test-section-entry > .icon { flex-shrink:0; }
+.test-section-entry > span { min-width:0; gap:4px; line-height:1.4; }
+.test-section-entry strong { font-size:14px; overflow-wrap:anywhere; }
+.test-section-entry small { font-size:12px; }
+.test-sections button:disabled { opacity:1; cursor:default; }
+button.test-section-entry > .test-section-status { flex:0 0 auto; display:inline-flex; padding:5px 8px; border-radius:7px; background:#fff9; color:#6b5663; font-size:11px; font-weight:500; }
+@media (prefers-reduced-motion:no-preference) {
+  .test-section-slot { animation:student-enter .22s ease-out backwards; }
+  .test-section-slot:nth-child(2) { animation-delay:.04s; }
+  .test-section-slot:nth-child(3) { animation-delay:.08s; }
+  .study-cat { animation:study-peek 2.4s ease-in-out both; }
+  .study-cat-eyes { transform-box:fill-box; transform-origin:center; animation:study-blink 2.4s linear both; }
+  .study-cat-paw { transform-box:fill-box; transform-origin:50% 90%; animation:study-invite 2.4s ease-in-out both; }
+}
+.study-companion { position:absolute; z-index:0; right:28px; top:-29px; width:48px; height:30px; overflow:hidden; pointer-events:none; user-select:none; }
+.study-cat { display:block; width:48px; height:36px; transform:translateY(34px); }
+@keyframes study-peek {
+  0%, 100% { transform:translateY(34px); }
+  18%, 27% { transform:translateY(13px); }
+  40%, 78% { transform:translateY(-3px); }
+}
+@keyframes study-blink { 0%, 46%, 52%, 100% { transform:scaleY(1); } 49% { transform:scaleY(.1); } }
+@keyframes study-invite { 0%, 53%, 78%, 100% { transform:rotate(0); } 60%, 72% { transform:rotate(-18deg); } 66% { transform:rotate(8deg); } }
+@media (prefers-reduced-motion:reduce) { .study-companion { display:none; } }

@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 async def recover_jobs():
     # Deployment runs one application instance; no second polling/worker replica.
     async with get_db_connection() as db:
+        from services.answer_grading import seed_active_parts
+        await seed_active_parts(db)
         await db.execute("UPDATE jobs SET status = 'queued' WHERE status = 'running'")
         # Expiry must survive old retry exhaustion, even if the student never returns.
         await db.execute("UPDATE jobs SET status = 'queued', attempts = 0, available_at = 0 WHERE kind = 'expire' AND status = 'failed'")
@@ -43,6 +45,36 @@ async def grade_answer(answer_id):
         return
     import json
     content = json.loads(answer["content_json"]) if answer["content_json"] else {}
+    if content.get('parts'):
+        from services.answer_grading import evaluate_part, outcome, unpack_answer, initial_parts
+        values = unpack_answer(content, answer['user_answer'], answer.get('answer_json'))
+        if not answer['part_grades_json']:
+            async with get_db_connection() as db:
+                await db.execute('UPDATE answers SET part_grades_json=? WHERE id=? AND part_grades_json IS NULL', (json.dumps(initial_parts(content, values)), answer_id))
+                await db.commit()
+        passage = next((p for p in json.loads(answer['document_json'] or '{}').get('passages', []) if p['id'] == content.get('passage_id')), None)
+        for part in content['parts']:
+            async with get_db_connection() as db:
+                current = await one(db, 'SELECT * FROM answers WHERE id=?', (answer_id,))
+            grades = json.loads(current['part_grades_json'])
+            target = next(g for g in grades if g['id'] == part['id'])
+            if current['grading_status'] != 'pending' or target['correct'] is not None:
+                continue
+            correct, feedback = await evaluate_part(ai_evaluator, content, part['id'], values[part['id']], passage)
+            async with get_db_connection() as db:
+                await db.execute('BEGIN IMMEDIATE')
+                current = await one(db, 'SELECT * FROM answers WHERE id=?', (answer_id,))
+                grades = json.loads(current['part_grades_json'])
+                target = next(g for g in grades if g['id'] == part['id'])
+                if current['grading_status'] == 'pending' and target['correct'] is None:
+                    target.update(correct=bool(correct), feedback=feedback)
+                    full, status, credit = outcome(grades)
+                    await db.execute('UPDATE answers SET part_grades_json=?,is_correct=?,grading_status=?,credit=? WHERE id=?',
+                        (json.dumps(grades), full, status, credit, answer_id))
+                    await db.execute('''UPDATE submissions SET total_correct=(SELECT COUNT(*) FROM answers WHERE submission_id=? AND is_correct=1),
+                        raw_credit=(SELECT SUM(COALESCE(credit,0)) FROM answers WHERE submission_id=?) WHERE id=?''', (answer['submission_id'], answer['submission_id'], answer['submission_id']))
+                await db.commit()
+        return
     rubric = answer["ai_instructions"] or ""
     if content:
         rubric = "Savol: " + content["text"] + "\nQismlar: " + json.dumps(content.get("parts", []), ensure_ascii=False) + "\nO'qituvchi mezoni: " + rubric
@@ -55,8 +87,8 @@ async def grade_answer(answer_id):
     async with get_db_connection() as db:
         await db.execute("BEGIN IMMEDIATE")
         # A teacher override during the network call takes precedence.
-        await db.execute("UPDATE answers SET is_correct = ?, ai_feedback = ?, grading_status = 'done' WHERE id = ? AND grading_status = 'pending'", (int(correct), explanation, answer_id))
-        await db.execute("UPDATE submissions SET total_correct = (SELECT COUNT(*) FROM answers WHERE submission_id = ? AND is_correct = 1) WHERE id = ?", (answer["submission_id"], answer["submission_id"]))
+        await db.execute("UPDATE answers SET is_correct = ?, credit=?, ai_feedback = ?, grading_status = 'done' WHERE id = ? AND grading_status = 'pending'", (int(correct), float(correct), explanation, answer_id))
+        await db.execute("UPDATE submissions SET total_correct = (SELECT COUNT(*) FROM answers WHERE submission_id = ? AND is_correct = 1), raw_credit = (SELECT SUM(COALESCE(credit,is_correct,0)) FROM answers WHERE submission_id = ?) WHERE id = ?", (answer["submission_id"], answer["submission_id"], answer["submission_id"]))
         await db.commit()
 
 
@@ -97,7 +129,14 @@ async def notify(target, bot):
     else:
         from services.platform_service import submission_result
         result = await submission_result(sub["test_id"], sub["user_id"])
-        lines = [f"{a['number']}. " + ("⏳ Tekshirilmoqda" if a["correct"] is None else "✅" if a["correct"] else "❌") for a in result["answers"]]
+        lines = []
+        for answer in result['answers']:
+            credit = answer.get('credit')
+            label = ('⏳ Tekshirilmoqda' if answer['correct'] is None else
+                     f'◐ Qisman ({credit} / 1)' if credit is not None and 0 < credit < 1 else
+                     '✅' if answer['correct'] else '❌')
+            parts = ' · '.join(f"{p['id']}) " + ('⏳' if p['correct'] is None else '✅' if p['correct'] else '❌') for p in answer.get('parts', []))
+            lines.append(f"{answer['number']}. {label}" + (f" — {parts}" if parts else ''))
         text = f"✅ <b>{html.escape(sub['code'])}: javoblaringiz qabul qilindi.</b>\n" + "\n".join(lines) + "\nBall va o'rin test yakunlangach e'lon qilinadi."
     try:
         await bot.send_message(sub["user_id"], text, parse_mode="HTML")

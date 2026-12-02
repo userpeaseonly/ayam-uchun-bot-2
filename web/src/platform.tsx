@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, post } from './api';
 import type { AttemptTimer, CatalogPage, Profile, StudentTest, Submission, TestSummary, Visibility } from './types';
-import { Alert, Badge, EmptyState, Icon, Loading, PageHeading, useTelegramBack } from './ui';
+import { Alert, Badge, EmptyState, Icon, Loading, PageHeading, SectionBack, useTelegramBack } from './ui';
 import { useAttemptTimer } from './useAttemptTimer';
 import { formatCountdown } from './timer';
 import { scoreUnit } from './scoring';
@@ -66,7 +66,7 @@ function ResumeClock({ handle, status, settled }: { handle: string; status: { ti
   return <span aria-label={clock.seconds === null ? 'Javoblar saqlangan' : 'Qolgan vaqt: ' + formatCountdown(clock.seconds)} className={'resume-time ' + (clock.seconds !== null && clock.seconds <= 60 ? 'urgent' : '')}>{clock.seconds === null ? 'Saqlangan' : clock.expired ? 'Vaqt tugadi' : formatCountdown(clock.seconds)}{clock.problem && <span title={clock.problem}> · Ulanish kutilmoqda</span>}</span>;
 }
 
-export function StudentCatalog({ firstName, section, initialHandle, onFocus, renderAttempt, onPractice }: { onPractice(): void; firstName: string; section: 'tests' | 'results'; initialHandle: string | null; onFocus(value: boolean): void; renderAttempt(test: StudentTest, back: () => void, done: () => void): ReactNode }) {
+export function StudentCatalog({ section, initialHandle, onFocus, renderAttempt, back }: { back?: () => void; section: 'tests' | 'results'; initialHandle: string | null; onFocus(value: boolean): void; renderAttempt(test: StudentTest, back: () => void, done: () => void): ReactNode }) {
   const scope = section === 'results' ? 'results' : 'public';
   const [query, setQuery] = useState('');
   const [page, setPage] = useState<CatalogPage>({ items: [], subjects: [], next_cursor: null });
@@ -143,10 +143,9 @@ export function StudentCatalog({ firstName, section, initialHandle, onFocus, ren
   const featured = resumable.find(test => test.duration_minutes !== null) || resumable[0];
   const otherStarted = resumable.filter(test => test.id !== featured?.id);
   const settled = () => { void loadResumable(); void load(); };
-  const personalMessage = featured?.duration_minutes != null ? `${firstName}, sinov vaqti davom etmoqda.` : featured ? `${firstName}, mashqni davom ettiramizmi?` : `${firstName}, navbatdagi sinovga tayyormisiz?`;
   return <div className={section === 'tests' ? 'catalog-home' : 'catalog-results'}>
-    {section === 'tests' ? <div className="catalog-greeting"><span className="greeting-symbol"><Icon name="spark" size={20} /></span><h1>{personalMessage}</h1></div> : <PageHeading icon="chart" title="Natijalarim" />}
-    {section === 'tests' && <button className="practice-entry" onClick={onPractice}><Icon name="grid" size={23} /><span><strong>Mavzulashtirilgan</strong><small>Imtihon savollari · Vaqtsiz mashq</small></span><Icon name="arrow" size={18} /></button>}
+    {back && <SectionBack back={back} />}
+    <PageHeading icon={section === 'tests' ? 'book' : 'chart'} title={section === 'tests' ? 'MS yangi testlar' : 'Natijalarim'} />
     <section className="catalog-toolbar" aria-label="Test qidirish"><label className="search-field"><Icon name="search" size={18} /><input type="search" value={query} onChange={event => search(event.target.value)} aria-label="Test yoki ustozni qidirish" placeholder="Test yoki ustozni qidirish" /></label></section>
     {section === 'tests' && <>
       {resumeError && <Alert tone="warning">Boshlangan testlar yuklanmadi.<button className="quiet" onClick={() => void loadResumable()}>Qayta urinish</button></Alert>}

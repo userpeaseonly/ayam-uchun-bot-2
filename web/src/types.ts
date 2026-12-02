@@ -3,7 +3,7 @@ export type Passage = { id: string; title: string; text: string; source_pages: n
 export type Question = {
   number: number; kind: 'choice' | 'matching' | 'open'; text: string;
   options: { label: string; text: string }[]; passage_id: string | null;
-  parts: { id: string; prompt: string }[]; source_pages: number[]; media: Region[];
+  parts: { id: string; prompt: string; rubric?: string; accepted_answers?: string[] }[]; source_pages: number[]; media: Region[];
   answer: string; rubric: string; accepted_answers: string[]; points: number;
   explanation_audio?: string;
   reviewed: boolean; warnings: string[];
@@ -23,7 +23,8 @@ export type TestSummary = { id: number; public_id: string; code: string; title: 
 export type TeacherCounts = { total: number; active: number; review: number };
 export type CatalogPage = { counts?: TeacherCounts; items: TestSummary[]; next_cursor: number | null; subjects: string[] };
 export type Answers = Record<string, string | Record<string, string>>;
-export type Submission = { id: number; auto_submitted?: boolean; answers: { number: number; status: string; correct: boolean | null; explanation_audio_url?: string }[]; score?: number | null; rank?: number | null; total_correct?: number; scoring?: Scoring };
+export type PartGrade = { id: string; correct: boolean | null; feedback: string };
+export type Submission = { id: number; auto_submitted?: boolean; answers: { number: number; status: string; correct: boolean | null; credit?: number | null; parts?: PartGrade[]; explanation_audio_url?: string }[]; score?: number | null; rank?: number | null; total_correct?: number; raw_credit?: number | null; scoring?: Scoring };
 export type StudentQuestion = Pick<Question, 'number' | 'kind' | 'text' | 'options' | 'passage_id' | 'parts'> & { media: string[] };
 export type AttemptTimer = { started_at: number; deadline_at: number; server_now: number };
 export type StudentTest = {
@@ -35,7 +36,7 @@ export type Results = {
   test: TestSummary;
   scoring?: Scoring;
   submissions: { id: number; first_name: string; last_name: string; user_id: number; total_correct: number; total_score: number | null; rank: number | null; rasch_theta?: number | null; rasch_se?: number | null }[];
-  answers: { id: number; submission_id: number; question_num: number; user_answer: string; is_correct: number; grading_status: string; ai_feedback: string | null }[];
+  answers: { id: number; submission_id: number; question_num: number; user_answer: string; is_correct: number; grading_status: string; credit?: number | null; parts?: PartGrade[]; ai_feedback: string | null }[];
   questions: { question_num: number; correct_count: number; assigned_points: number | null; assigned_tier: string | null; difficulty_logit?: number | null; infit?: number | null }[];
 };
 

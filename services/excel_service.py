@@ -2,6 +2,7 @@ import os
 import json
 from typing import Dict, Any, List
 from openpyxl import Workbook
+from openpyxl.comments import Comment
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 from scripts.database.models import (
@@ -63,6 +64,7 @@ async def generate_test_report_excel(test_id: int) -> str:
     if rasch:
         headers1[5] = "Mashq natijasi (T-ball)"
         headers1 += ["Qobiliyat (logit)", "Posterior SD (logit)"]
+    headers1 += ["Xom ulush (qisman javoblar bilan)"]
     for col_idx, h in enumerate(headers1, 1):
         style_header_cell(ws1.cell(row=1, column=col_idx), h, "1E3D59")
 
@@ -81,6 +83,7 @@ async def generate_test_report_excel(test_id: int) -> str:
         ]
         if rasch:
             row_data += [sub.get("rasch_theta"), sub.get("rasch_se")]
+        row_data += [sub.get("raw_credit")]
         for col_idx, val in enumerate(row_data, 1):
             cell = ws1.cell(row=row_idx, column=col_idx, value=val)
             cell.border = thin_border
@@ -185,7 +188,11 @@ async def generate_test_report_excel(test_id: int) -> str:
                 cell = ws3.cell(row=row_idx, column=col_idx, value=val)
                 cell.border = thin_border
                 cell.alignment = Alignment(horizontal="center", vertical="center")
-                cell.fill = correct_fill if is_corr else wrong_fill
+                credit = ans.get('credit')
+                cell.fill = PatternFill(start_color='FFF1D7', end_color='FFF1D7', fill_type='solid') if credit is not None and 0 < credit < 1 else correct_fill if is_corr else wrong_fill
+                grades = json.loads(ans.get('part_grades_json') or '[]')
+                if grades:
+                    cell.comment = Comment('\n'.join(f"{g['id']}) " + ('Tekshirilmoqda' if g['correct'] is None else 'To‘g‘ri' if g['correct'] else 'Noto‘g‘ri') + ': ' + g.get('feedback', '') for g in grades), 'Basirat')
             else:
                 cell = ws3.cell(row=row_idx, column=col_idx, value="-")
                 cell.border = thin_border
@@ -197,7 +204,7 @@ async def generate_test_report_excel(test_id: int) -> str:
             ("Natija", "Rash modeli asosidagi mashq natijasi; rasmiy sertifikat bali emas"),
             ("Versiya", calibration.get("version")),
             ("Holat", calibration.get("status", "pending")),
-            ("Model", "1PL; diskriminatsiya = 1; MML N(0,1); EAP"),
+            ("Model", calibration.get("method")),
             ("Qatnashchilar", calibration.get("participants")),
             ("Kalibrlangan savollar", calibration.get("informative_items")),
             ("Konvergensiya", calibration.get("converged")),
@@ -207,10 +214,11 @@ async def generate_test_report_excel(test_id: int) -> str:
             ("EAP ishonchliligi (tavsifiy)", calibration.get("eap_reliability")),
             ("Formula", "T = 50 + 10 * (theta - guruh o‘rtachasi) / guruh standart tafovuti"),
             ("Cheklov", "Guruhga nisbiy T-ball; 75 bilan kesilmaydi; sessiyalararo tenglashtirilmagan"),
-            ("Ochiq savollar", "To‘liq to‘g‘ri / noto‘g‘ri (0/1); esse va qisman ball hisoblanmaydi"),
+            ("Ochiq savollar", "a/b qismlar mustaqil; 0/1/2 toifali PCM. Esse baholanmaydi." if calibration.get("step_prior") else "To‘liq to‘g‘ri / noto‘g‘ri (0/1); esse baholanmaydi"),
             ("Noaniqlik", "Posterior SD item kalibrlash noaniqligini o‘z ichiga olmaydi"),
             ("Ogohlantirishlar", ", ".join(calibration.get("warnings", []))),
             ("Kvadratura", json.dumps(calibration.get("quadrature", {}))),
+            ("Qadamlar apriori", json.dumps(calibration.get("step_prior", {}))),
         ]:
             audit.append([label, value])
         # Keep the complete versioned snapshot inside the export, split below

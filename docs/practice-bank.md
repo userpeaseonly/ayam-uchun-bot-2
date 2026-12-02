@@ -1,6 +1,6 @@
-# Mavzulashtirilgan: Basirat exam-position practice
+# Mavzulashtirilgan testlar: Basirat exam-position practice
 
-Students enter **Testlar → Mavzulashtirilgan**, choose an original exam question
+Students enter **Testlar → Mavzulashtirilgan testlar**, choose an original exam question
 number, and work through questions with that number from different curated
 papers. Numbers mean exam positions, not linguistic topics. The grid runs from
 1 to the highest published number (currently the document schema supports 44),
@@ -12,7 +12,7 @@ with empty positions disabled and question counts per tile.
 2. Review questions, correct answers, accepted answers/rubrics, shared passages
    and optional voice explanations, then publish the test as usual.
 3. An account listed in `ADMIN_IDS` opens its test in **O‘qituvchi kabineti**,
-   expands **Mavzulashtirilgan**, and enables **Basirat mashqlarida ko‘rsatish**.
+   expands **Mavzulashtirilgan testlar**, and enables **Basirat mashqlarida ko‘rsatish**.
 
 Only brand-admin-owned, reviewed document tests can be curated. Normal teachers
 cannot publish to the brand bank; their normal public/unlisted exams continue
@@ -43,8 +43,8 @@ there is no student collection selector or teacher-bank API yet.
 - Drafts auto-save with revisions; navigation awaits saving. Each number remembers
   the last opened item. Grid progress is based on completed checks; correctness
   is the latest completed result for that student/item, not aggregate student data.
-- **Javobni tekshirish** submits just the current answer. Multiple parts must be
-  complete. Choice and exact accepted answers are checked locally. Other open
+- **Javobni tekshirish** submits just the current answer. At least one part must be filled; missing parts earn zero. Each part is
+  checked independently, so one correct a/b part earns 0.5 raw credit. Choice and exact accepted answers are checked locally. Other open
   answers use the existing DeepSeek/Gemini rubric evaluator and bounded durable
   background workers. Pending/error states never become false incorrect grades.
 - Checking reveals the correct option, accepted answers or open-answer rubric,
@@ -79,3 +79,13 @@ Tests cover curation permissions, template deduplication, per-paper passages,
 resume, repeat persistence, reveal/media gates, cross-user isolation, stale
 drafts, idempotency, exact-answer grading, AI outage/recovery, HTTP CSRF, source
 revocation, and 100 simultaneous students checking the same practice question.
+
+## Student entry page
+
+`Testlar` opens a three-card section chooser. `Mavzulashtirilgan testlar` opens
+this numbered practice bank; `MS yangi testlar` opens the existing exam catalog,
+including search and active-attempt resume cards. Shared test links still open
+the linked exam directly. `Bot tekshiruvi (Rash)` is a disabled, clearly marked
+`Tez orada` entry until its separate requirements are defined. Choosing the
+`Testlar` bottom-navigation item returns to the chooser. No exam access, timer,
+Rasch calibration or payment rules change with this navigation update.

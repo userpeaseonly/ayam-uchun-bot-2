@@ -200,6 +200,16 @@ MIGRATIONS = [
             PRIMARY KEY(user_id,bank_id,number)
         )""",
     ],
+    [
+        "ALTER TABLE answers ADD COLUMN answer_json TEXT",
+        "ALTER TABLE answers ADD COLUMN part_grades_json TEXT",
+        "ALTER TABLE answers ADD COLUMN credit REAL",
+        "UPDATE answers SET credit=is_correct WHERE grading_status='done'",
+        "ALTER TABLE submissions ADD COLUMN raw_credit REAL",
+        "ALTER TABLE practice_checks ADD COLUMN part_grades_json TEXT",
+        "ALTER TABLE practice_checks ADD COLUMN credit REAL",
+        "UPDATE practice_checks SET credit=is_correct WHERE status='done'",
+    ],
 ]
 
 
