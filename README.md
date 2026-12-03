@@ -162,6 +162,13 @@ uses Python 3.14. The CI matrix checks Python 3.10–3.14; Python 3.10 uses the
 separate aiogram, Pydantic, Pillow, and multidict versions in the constraints file to
 respect their Python and dependency requirements.
 
+CI runners are pinned to Ubuntu 24.04 to avoid automatic OS changes from
+`ubuntu-latest`. System-tool setup reuses installed Poppler/FFmpeg tools and
+installs only missing packages without recommended extras. APT downloads have
+retries and network timeouts; the setup step has a five-minute limit within the
+Python job's twenty-minute budget. A setup cancellation happens before pytest
+and does not indicate an application test failure.
+
 Configure the GitHub repository before enabling publishing:
 
 - Repository variable `DOCKERHUB_IMAGE`: `your-namespace/ayam-uchun-bot-2`.

@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
@@ -29,8 +29,8 @@ jobs:
       - run: npm run build
 
   test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -52,14 +52,16 @@ jobs:
             requirements.txt
             requirements-dev.txt
             requirements.lock
-      - run: sudo apt-get update && sudo apt-get install -y poppler-utils ffmpeg
+      - name: Ensure PDF and audio tools
+        timeout-minutes: 5
+        run: bash scripts/ci_dependencies.sh
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pytest tests/ -v
       - run: bash -n scripts/deploy.sh
 
   container:
     needs: [test, frontend]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       IMAGE_NAME: ${{ vars.DOCKERHUB_IMAGE }}
