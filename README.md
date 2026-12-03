@@ -164,10 +164,15 @@ respect their Python and dependency requirements.
 
 CI runners are pinned to Ubuntu 24.04 to avoid automatic OS changes from
 `ubuntu-latest`. System-tool setup reuses installed Poppler/FFmpeg tools and
-installs only missing packages without recommended extras. APT downloads have
-retries and network timeouts; the setup step has a five-minute limit within the
-Python job's twenty-minute budget. A setup cancellation happens before pytest
-and does not indicate an application test failure.
+installs only missing packages without recommended extras. Downloads use temporary
+official Ubuntu HTTPS sources instead of the runner's Azure mirror list, with
+fresh signed package indexes and a shared cache of `.deb` files. Cache failures
+do not block installation. A stalled index/download is bounded and retried once
+through another official mirror, preserving downloaded files. Installation then
+runs from those packages without network access; dpkg itself is not retried.
+The setup step has an eight-minute limit within the Python job's twenty-minute
+budget. A setup cancellation happens before pytest and does not indicate an
+application test failure.
 
 Configure the GitHub repository before enabling publishing:
 

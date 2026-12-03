@@ -52,8 +52,17 @@ jobs:
             requirements.txt
             requirements-dev.txt
             requirements.lock
+      - name: Cache PDF and audio packages
+        uses: actions/cache@v6
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 2
+        with:
+          path: ${{ runner.temp }}/basirat-apt-archives/*.deb
+          key: ubuntu-24.04-${{ runner.arch }}-pdf-audio-${{ hashFiles('scripts/ci_dependencies.sh') }}
       - name: Ensure PDF and audio tools
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: bash scripts/ci_dependencies.sh
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pytest tests/ -v
