@@ -1,0 +1,11 @@
+.rotating-greeting { align-items:flex-start; }
+.catalog-greeting h1.rotating-greeting-text { display:grid; flex:1; min-width:0; overflow-wrap:anywhere; }
+.rotating-greeting-text > .greeting-size-guide, .rotating-greeting-text > .greeting-visible { grid-area:1 / 1; }
+.greeting-size-guide { visibility:hidden; pointer-events:none; }
+.greeting-visible { align-self:center; }
+button.greeting-control { width:44px; height:44px; min-height:44px; padding:0; margin-top:3px; box-shadow:none; }
+button.greeting-control:hover:not(:disabled), button.greeting-control:focus-visible { color:var(--plum); background:#ecd8e5; border-color:#c6a4ba; }
+button.greeting-control[aria-pressed="true"] { background:#fff; border-color:#c6a4ba; }
+.greeting-caret { display:inline-block; width:2px; height:.9em; margin-left:3px; vertical-align:-.06em; background:#b8789c; opacity:0; }
+.greeting-visible[data-phase="erase"] .greeting-caret, .greeting-visible[data-phase="type"] .greeting-caret { opacity:1; }
+@media (prefers-reduced-motion:reduce) { .greeting-caret { display:none; } }

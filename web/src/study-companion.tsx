@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
+import { nextCompanionRotation, readCompanionRotation, type CompanionRotation } from './study-companion-rotation';
 
-// Keep the two-appearance budget across home-page visits in this app session.
+// Keep the appearance budget across home-page visits; remember the shuffled
+// order across reopenings so students see every card before a repeat.
 let appearances = 0;
-let lastSection: number | null = null;
+let rotation: CompanionRotation | undefined;
+const rotationKey = 'basirat.study-companion.rotation';
 
 export function useStudyCompanion() {
   const [section, setSection] = useState<number | null>(null);
@@ -12,15 +15,18 @@ export function useStudyCompanion() {
     const clear = () => { clearTimeout(timer); setSection(null); };
     const schedule = (delay: number) => {
       clear();
-      if (motion.matches || document.hidden || appearances >= 2) return;
+      if (motion.matches || document.hidden || appearances >= 3) return;
       timer = setTimeout(() => {
-        if (motion.matches || document.hidden || appearances >= 2) return;
-        // All three cards are eligible; avoid repeating the previous card.
-        lastSection = lastSection === null
-          ? Math.floor(Math.random() * 3)
-          : (lastSection + 1 + Math.floor(Math.random() * 2)) % 3;
+        if (motion.matches || document.hidden || appearances >= 3) return;
+        if (!rotation) {
+          try { rotation = readCompanionRotation(window.localStorage.getItem(rotationKey)); }
+          catch { rotation = readCompanionRotation(null); }
+        }
+        rotation = nextCompanionRotation(rotation);
+        try { window.localStorage.setItem(rotationKey, JSON.stringify(rotation)); }
+        catch { /* Continue with the in-memory rotation if storage is disabled. */ }
         appearances += 1;
-        setSection(lastSection);
+        setSection(rotation.last);
         timer = setTimeout(() => schedule(30_000), 2_400);
       }, delay);
     };

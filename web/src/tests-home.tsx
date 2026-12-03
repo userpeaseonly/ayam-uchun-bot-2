@@ -4,6 +4,7 @@ import { Practice } from './practice';
 import type { StudentTest } from './types';
 import { Icon } from './ui';
 import { StudyCompanion, useStudyCompanion } from './study-companion';
+import { StudentGreeting } from './student-greeting';
 import './tests-home.css';
 
 type TestSection = 'practice' | 'exams';
@@ -11,7 +12,7 @@ type TestSection = 'practice' | 'exams';
 export function TestSections({ firstName, open }: { firstName: string; open(section: TestSection): void }) {
   const companion = useStudyCompanion();
   return <div className="catalog-home tests-home">
-    <div className="catalog-greeting"><span className="greeting-symbol"><Icon name="spark" size={20} /></span><h1>{firstName}, navbatdagi sinovga tayyormisiz?</h1></div>
+    <StudentGreeting firstName={firstName} />
     <nav className="test-sections" aria-label="Test bo‘limlari">
       <div className="test-section-slot">
         {companion === 0 && <StudyCompanion />}

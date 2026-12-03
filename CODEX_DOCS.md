@@ -528,18 +528,30 @@ both lists. Do not start an attempt just to render its catalog or resume card.
 
 The compact catalog requests `limit=2` and uses a client cursor history for
 previous/next pages; the API validates limits 1–24 and defaults to 24 for existing
-clients. Search resets the page history. The personal prompt uses the user's name
-and started-attempt state, with no AI call on page load. No subject filter or
+clients. Search resets the page history. No subject filter or
 free/subject badges appear in discovery. Amber indicates running time; muted
 forest green marks final submission and accepted answers. Content entrance and
 press transitions respect reduced-motion preferences. Header and global
 navigation styles remain unchanged.
 
+`StudentGreeting` on the section chooser rotates twelve short Uzbek messages,
+including the student's name and a local time-of-day greeting. Messages remain
+readable for 5–7 seconds, then erase and type the next suggestion (roughly 7–9
+seconds between complete messages). The remaining suggestions all get a turn
+before repeating. A saved last index avoids the same opening message on the
+next visit; storage failure does not block greetings. This uses no network or AI
+request and never invents student progress. Hidden pages suspend the player;
+reduced motion switches complete text without typing. The sparkle button pauses
+or resumes rotation. Hidden sizing copies reserve the maximum message height,
+and assistive technology receives one stable heading rather than live typing.
+
 The Testlar section chooser has a decorative, inline SVG study cat above the
 three section cards, including the coming-soon Rash card. `study-companion.tsx`
-limits it to two 2.4-second appearances per app opening (including home-page
-revisits): a random first card, then a random different card after 30 seconds
-of inactivity. Pointer, keyboard and scroll input
+limits it to three 2.4-second appearances per app opening (including home-page
+revisits), spaced by 30 seconds of inactivity. A shuffled rotation visits each
+card once before repeating; localStorage preserves the remaining order across
+reopenings, with an in-memory fallback when storage is unavailable. Consecutive
+appearances never repeat a card, including across shuffled rounds. Pointer, keyboard and scroll input
 cancel the appearance; hidden pages and reduced-motion preferences suppress it.
 The mascot is hidden from assistive technology and never intercepts clicks.
 No image download, AI request or animation library is involved.

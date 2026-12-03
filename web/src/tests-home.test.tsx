@@ -12,7 +12,9 @@ it('starts with three explicit sections, with Rash unavailable until its workflo
   expect(html).toContain('MS yangi testlar');
   expect(html).toContain('Bot tekshiruvi (Rash)');
   expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*?Bot tekshiruvi \(Rash\).*?Tez orada/s);
-  expect(html.match(/<button\b/g)).toHaveLength(3);
+  expect(html.match(/class="practice-entry test-section-entry"/g)).toHaveLength(3);
+  expect(html).toContain('Xabarlarni to‘xtatish');
+  expect(html).toContain('Aziza, Basiratga xush kelibsiz!');
   expect(html).not.toContain('type="search"');
   expect(html).not.toContain('Testlar ro‘yxati');
 });
