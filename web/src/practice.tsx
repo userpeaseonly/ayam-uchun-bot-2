@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, post } from './api';
 import type { PartGrade, StudentQuestion, StudentTest } from './types';
-import { Alert, EmptyState, Icon, Loading, PageHeading, SectionBack, useExitGuard, useTelegramBack } from './ui';
+import { Alert, EmptyState, Icon, Loading, PageHeading, SectionHeading, useExitGuard, useTelegramBack } from './ui';
 import { RichText } from './rich-text';
 import { PartFeedback, isPartial } from './part-feedback';
 import { ExplanationPlayer } from './voice-explanation';
@@ -39,9 +39,7 @@ export function Practice({ back, onFocus }: { back(): void; onFocus(value: boole
   }
   if (item) return <ProtectedTest>{error && <Alert>{error}</Alert>}<PracticeQuestion key={item.id} initial={item} busy={busy} move={id => open(item.number, id)} back={() => { setItem(null); void refresh(); }} /></ProtectedTest>;
   return <div className="practice-home">
-    <SectionBack back={back} />
-    <PageHeading icon="grid" title="Mavzulashtirilgan testlar" hint="Basirat · Imtihon savollari bo‘yicha mashq" />
-    <p className="muted">Savol raqamini tanlang. Vaqt cheklanmagan.</p>
+    <SectionHeading back={back} title="Mavzulashtirilgan testlar" hint="Vaqtsiz mashq" />
     {error && <Alert>{error}<button className="quiet" onClick={() => void refresh()}>Qayta urinish</button></Alert>}
     {busy ? <Loading label="Savol ochilmoqda…" /> : !grid ? !error && <Loading label="Mashqlar yuklanmoqda…" /> : !grid.max_number ? <section className="card"><EmptyState icon="book" title="Mashqlar tez orada">Basirat ustozlari savollarni tayyorlamoqda.</EmptyState></section> : <>
       {grid.resume_number != null && <button className="practice-resume secondary" onClick={() => void open(grid.resume_number!)}><Icon name="refresh" size={18} />{grid.resume_number}-savolni davom ettirish<Icon name="arrow" size={17} /></button>}
@@ -133,8 +131,7 @@ function PracticeQuestion({ initial, busy, move, back }: { initial: PracticeItem
   }
   const locked = busy || checking || Boolean(data.check);
   return <div className="practice-attempt">
-    <button className="back-link" disabled={busy || checking} onClick={() => void leave()}><Icon name="back" size={17} />Raqamlarga qaytish</button>
-    <div className="section-heading"><div><span className="eyebrow">MAVZULASHTIRILGAN TESTLAR</span><h1>{data.number}-savol</h1></div><span className="save-state">{saving ? 'Saqlanmoqda…' : dirty.current ? 'Saqlash kutilmoqda' : 'Saqlandi'}</span></div>
+    <PageHeading icon="grid" title={`${data.number}-savol`} hint="Mavzulashtirilgan testlar" back={() => void leave()} disabled={busy || checking} backLabel="Raqamlarga qaytish" action={<span className="save-state">{saving ? 'Saqlanmoqda…' : dirty.current ? 'Saqlash kutilmoqda' : 'Saqlandi'}</span>} />
     <p className="muted practice-source">{data.source_title} · {data.publisher_name}</p>
     {error && <Alert>{error}<button className="quiet" disabled={checking} onClick={() => void flush().catch(error => setError(errorMessage(error)))}>Saqlashni qayta urinish</button><button className="quiet" disabled={checking} onClick={() => void reloadSaved()}>Saqlangan javobni yuklash</button></Alert>}
     {data.passage && <details className="card passage" open><summary>{data.passage.title || 'Savol uchun umumiy matn'}</summary><div className="passage-content"><RichText text={data.passage.text} />{data.passage.media.map(id => <img className="question-image" key={id} src={media(id)} alt="Matnga tegishli rasm" />)}</div></details>}

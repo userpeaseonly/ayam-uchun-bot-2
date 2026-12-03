@@ -85,7 +85,8 @@ revocation, and 100 simultaneous students checking the same practice question.
 `Testlar` opens a three-card section chooser. `Mavzulashtirilgan testlar` opens
 this numbered practice bank; `MS yangi testlar` opens the existing exam catalog,
 including search and active-attempt resume cards. Shared test links still open
-the linked exam directly. `Bot tekshiruvi (Rash)` is a disabled, clearly marked
-`Tez orada` entry until its separate requirements are defined. Choosing the
+the linked exam directly. `Bot tekshiruvi (Rash)` opens the paper-test answer-key
+checker. It has its own catalog and cannot add answer-only items to this practice
+bank. Choosing the
 `Testlar` bottom-navigation item returns to the chooser. No exam access, timer,
 Rasch calibration or payment rules change with this navigation update.

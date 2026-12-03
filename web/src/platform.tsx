@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, post } from './api';
+import { MarqueeText } from './marquee-text';
 import type { AttemptTimer, CatalogPage, Profile, StudentTest, Submission, TestSummary, Visibility } from './types';
-import { Alert, Badge, EmptyState, Icon, Loading, PageHeading, SectionBack, useTelegramBack } from './ui';
+import { Alert, Badge, EmptyState, Icon, Loading, PageHeading, SectionHeading, useTelegramBack } from './ui';
 import { useAttemptTimer } from './useAttemptTimer';
 import { formatCountdown } from './timer';
 import { scoreUnit } from './scoring';
@@ -35,7 +36,7 @@ export function ListingSettings({ test, saved }: { test: TestSummary; saved(): P
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   useEffect(() => { if (!dirty) { setVisibility(test.visibility); setSubject(test.subject); setDuration(test.duration_minutes); } }, [test.visibility, test.subject, test.duration_minutes, dirty]);
-  return <fieldset className="editor-fields" disabled={busy}><PublicationFields visibility={visibility} subject={subject} duration={duration} change={(value, topic, minutes) => { setVisibility(value); setSubject(topic); setDuration(minutes); setDirty(true); setNotice(''); }} />{error && <Alert>{error}</Alert>}{notice && <p role="status">{notice}</p>}<button className="secondary" disabled={!dirty} onClick={async () => {
+  return <fieldset className="editor-fields" disabled={busy}>{test.assessment_kind === 'answer_key' ? <label className="field">Ko‘rinish<select value={visibility} onChange={event => { setVisibility(event.target.value as Visibility); setDirty(true); setNotice(''); }}><option value="public">Barcha uchun ochiq</option><option value="unlisted">Faqat havola orqali</option></select></label> : <PublicationFields visibility={visibility} subject={subject} duration={duration} change={(value, topic, minutes) => { setVisibility(value); setSubject(topic); setDuration(minutes); setDirty(true); setNotice(''); }} />}{error && <Alert>{error}</Alert>}{notice && <p role="status">{notice}</p>}<button className="secondary" disabled={!dirty} onClick={async () => {
     setBusy(true); setError('');
     try { await api('/teacher/tests/' + test.id + '/listing', { method: 'POST', body: JSON.stringify({ visibility, subject, duration_minutes: duration }) }); await saved(); setDirty(false); setNotice('Sozlamalar saqlandi.'); }
     catch (error) { setError(errorMessage(error)); } finally { setBusy(false); }
@@ -56,7 +57,7 @@ function ResumeCard({ test, open, settled }: { test: TestSummary; open(): void; 
   const timed = test.duration_minutes !== null;
   return <button className={'started-card ' + (timed ? 'started-timed' : 'started-saved')} onClick={open}>
     <span className="started-symbol"><Icon name={timed ? 'clock' : 'edit'} size={20} /></span>
-    <span className="started-copy"><span className="started-label">{timed ? 'Vaqt to‘xtamaydi' : 'Davom ettirish'}</span><strong>{test.title}</strong><span className="started-publisher">{test.publisher_name}</span></span>
+    <span className="started-copy"><span className="started-label">{timed ? 'Vaqt to‘xtamaydi' : 'Davom ettirish'}</span><strong><MarqueeText text={test.title} /></strong><span className="started-publisher">{test.publisher_name}</span></span>
     <span className="started-action">{status ? <ResumeClock handle={test.public_id} status={status} settled={settled} /> : <span>{timed ? 'Tekshirilmoqda…' : 'Saqlangan'}</span>}<Icon name="arrow" size={17} /></span>
   </button>;
 }
@@ -66,7 +67,8 @@ function ResumeClock({ handle, status, settled }: { handle: string; status: { ti
   return <span aria-label={clock.seconds === null ? 'Javoblar saqlangan' : 'Qolgan vaqt: ' + formatCountdown(clock.seconds)} className={'resume-time ' + (clock.seconds !== null && clock.seconds <= 60 ? 'urgent' : '')}>{clock.seconds === null ? 'Saqlangan' : clock.expired ? 'Vaqt tugadi' : formatCountdown(clock.seconds)}{clock.problem && <span title={clock.problem}> · Ulanish kutilmoqda</span>}</span>;
 }
 
-export function StudentCatalog({ section, initialHandle, onFocus, renderAttempt, back }: { back?: () => void; section: 'tests' | 'results'; initialHandle: string | null; onFocus(value: boolean): void; renderAttempt(test: StudentTest, back: () => void, done: () => void): ReactNode }) {
+export function StudentCatalog({ section, initialHandle, onFocus, renderAttempt, back, assessmentKind = 'questions' }: { assessmentKind?: 'questions' | 'answer_key'; back?: () => void; section: 'tests' | 'results'; initialHandle: string | null; onFocus(value: boolean): void; renderAttempt(test: StudentTest, back: () => void, done: () => void): ReactNode }) {
+  const [kind, setKind] = useState(assessmentKind);
   const scope = section === 'results' ? 'results' : 'public';
   const [query, setQuery] = useState('');
   const [page, setPage] = useState<CatalogPage>({ items: [], subjects: [], next_cursor: null });
@@ -89,6 +91,7 @@ export function StudentCatalog({ section, initialHandle, onFocus, renderAttempt,
     const current = ++generation.current;
     setBusy(true); setError('');
     const params = new URLSearchParams({ scope, q: query, limit: '2' });
+    if (section === 'tests') params.set('kind', kind);
     const before = cursors[pageIndex];
     if (before) params.set('before', String(before));
     try {
@@ -101,7 +104,7 @@ export function StudentCatalog({ section, initialHandle, onFocus, renderAttempt,
   async function loadResumable(more = false) {
     const current = ++resumeGeneration.current; setResumeBusy(true);
     try {
-      const result = await api<CatalogPage>('/catalog?scope=drafts' + (more && resumeCursor ? '&before=' + resumeCursor : ''));
+      const result = await api<CatalogPage>('/catalog?scope=drafts&kind=' + kind + (more && resumeCursor ? '&before=' + resumeCursor : ''));
       if (current !== resumeGeneration.current) return;
       setResumable(previous => more ? [...previous, ...result.items] : result.items); setResumeCursor(result.next_cursor); setResumeError('');
     } catch (error) { if (current === resumeGeneration.current) setResumeError(errorMessage(error)); }
@@ -121,14 +124,14 @@ export function StudentCatalog({ section, initialHandle, onFocus, renderAttempt,
     ++generation.current; setBusy(true); setPage({ items: [], subjects: [], next_cursor: null });
     const timer = setTimeout(() => void load(), 250);
     return () => { clearTimeout(timer); ++generation.current; };
-  }, [scope, query, pageIndex, selected]);
+  }, [scope, query, pageIndex, selected, kind]);
   useEffect(() => {
     if (selected || section !== 'tests') return;
     void loadResumable();
     const refresh = () => { if (document.visibilityState === 'visible') { void loadResumable(); void refreshCatalog.current(); } };
     window.addEventListener('focus', refresh); document.addEventListener('visibilitychange', refresh);
     return () => { ++resumeGeneration.current; window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
-  }, [selected, section]);
+  }, [selected, section, kind]);
   useEffect(() => { window.scrollTo({ top: 0 }); }, [selected, attempt?.id]);
   function catalog() { setAttempt(null); setSelected(null); setOpenError(''); }
   async function resume(handle: string) {
@@ -139,13 +142,14 @@ export function StudentCatalog({ section, initialHandle, onFocus, renderAttempt,
   }
   if (opening) return <Loading label="Test ochilmoqda…" />;
   if (attempt) return <div className="student-test-view">{renderAttempt(attempt, () => setAttempt(null), catalog)}</div>;
-  if (selected) return <div className="student-test-view">{openError && <Alert>{openError}</Alert>}<TestIntroduction key={selected} handle={selected} back={catalog} start={setAttempt} /></div>;
+  if (selected) return <div className="student-test-view">{openError && <Alert>{openError}</Alert>}<TestIntroduction key={selected} handle={selected} back={catalog} start={setAttempt} identified={setKind} /></div>;
   const featured = resumable.find(test => test.duration_minutes !== null) || resumable[0];
   const otherStarted = resumable.filter(test => test.id !== featured?.id);
   const settled = () => { void loadResumable(); void load(); };
+  const title = section === 'tests' ? kind === 'answer_key' ? 'Bot tekshiruvi (Rash)' : 'MS yangi testlar' : 'Natijalarim';
+  const hint = section === 'tests' && kind === 'answer_key' ? 'Qog‘ozdagi test javoblarini kiriting' : undefined;
   return <div className={section === 'tests' ? 'catalog-home' : 'catalog-results'}>
-    {back && <SectionBack back={back} />}
-    <PageHeading icon={section === 'tests' ? 'book' : 'chart'} title={section === 'tests' ? 'MS yangi testlar' : 'Natijalarim'} />
+    {back ? <SectionHeading back={back} title={title} hint={hint} /> : <PageHeading icon={section === 'tests' && kind !== 'answer_key' ? 'book' : 'chart'} title={title} hint={hint} />}
     <section className="catalog-toolbar" aria-label="Test qidirish"><label className="search-field"><Icon name="search" size={18} /><input type="search" value={query} onChange={event => search(event.target.value)} aria-label="Test yoki ustozni qidirish" placeholder="Test yoki ustozni qidirish" /></label></section>
     {section === 'tests' && <>
       {resumeError && <Alert tone="warning">Boshlangan testlar yuklanmadi.<button className="quiet" onClick={() => void loadResumable()}>Qayta urinish</button></Alert>}
@@ -157,7 +161,8 @@ export function StudentCatalog({ section, initialHandle, onFocus, renderAttempt,
     {error && <Alert>{error}<button className="quiet" onClick={() => void load()}>Qayta urinish</button></Alert>}
     {busy ? <Loading label="Testlar yuklanmoqda…" /> : !page.items.length && !error ? <section className="card"><EmptyState icon={scope === 'results' ? 'chart' : 'book'} title={scope === 'results' ? 'Hali natijalar yo‘q' : 'Test topilmadi'}>{query ? 'Boshqa nom bilan qidiring.' : scope === 'public' ? 'Testlar shu yerda ko‘rinadi.' : 'Topshirgan testlaringiz shu yerda ko‘rinadi.'}</EmptyState></section> : <div className="catalog-grid" aria-label={section === 'tests' ? 'Testlar ro‘yxati' : 'Natijalar ro‘yxati'}>{page.items.map(test => <button className="card catalog-card" key={test.id} onClick={() => { if (test.submission_id || test.draft_revision != null) void resume(test.public_id); else setSelected(test.public_id); }}>
       {scope === 'results' && <span className={'badge ' + (test.score == null ? 'status-processing' : 'status-published')}>{test.status === 'finished' ? test.score == null ? 'Javoblar tayyor' : 'Natija tayyor' : 'Ball kutilmoqda'}</span>}
-      <h2>{test.title}</h2><p className="publisher-name"><Icon name="users" size={15} />{test.publisher_name}</p>
+      <h2><MarqueeText text={test.title} /></h2><p className="publisher-name"><Icon name="users" size={15} />{test.publisher_name}</p>
+      {scope === 'results' && test.assessment_kind === 'answer_key' && <span className="field-hint">Bot tekshiruvi</span>}
       {scope === 'results' && test.score != null && <div className="result-card-score"><strong>{test.score}<small> {scoreUnit(test.scoring_method)}</small></strong><span>{test.rank}-o‘rin</span></div>}
       <div className="catalog-card-bottom"><div className="catalog-meta"><span><Icon name="file" size={14} />{test.total_questions} savol</span><span><Icon name="clock" size={14} />{test.duration_minutes ? `${test.duration_minutes} daq.` : 'Cheklanmagan'}</span></div><span className="catalog-card-action">{test.submission_id ? test.status === 'finished' ? 'Natijani ko‘rish' : 'Javoblar' : test.draft_revision != null ? test.duration_minutes !== null ? 'Qaytish' : 'Davom etish' : 'Boshlash'}<Icon name="arrow" size={16} /></span></div>
     </button>)}</div>}
@@ -165,14 +170,14 @@ export function StudentCatalog({ section, initialHandle, onFocus, renderAttempt,
   </div>;
 }
 
-function TestIntroduction({ handle, back, start }: { handle: string; back(): void; start(test: StudentTest): void }) {
+function TestIntroduction({ handle, back, start, identified }: { handle: string; back(): void; start(test: StudentTest): void; identified(kind: 'questions' | 'answer_key'): void }) {
   const [test, setTest] = useState<TestSummary | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useTelegramBack(back);
   async function load() {
     setError('');
-    try { setTest(await api<TestSummary>('/tests/' + encodeURIComponent(handle) + '/intro')); }
+    try { const details = await api<TestSummary>('/tests/' + encodeURIComponent(handle) + '/intro'); setTest(details); identified(details.assessment_kind || 'questions'); }
     catch (error) { setError(errorMessage(error)); }
   }
   useEffect(() => { void load(); }, [handle]);
@@ -182,17 +187,16 @@ function TestIntroduction({ handle, back, start }: { handle: string; back(): voi
     catch (error) { setError(errorMessage(error)); } finally { setBusy(false); }
   }
   return <>
-    <button className="back-link" disabled={busy} onClick={back}><Icon name="back" size={17} />Testlarga qaytish</button>
+    <PageHeading icon="book" title={test?.title || 'Test haqida'} back={back} disabled={busy} hint={test?.publisher_name} action={test && <Badge status={test.status} />} />
     {error && <Alert>{error}<button className="quiet" onClick={() => void load()}>Qayta urinish</button></Alert>}
     {test ? <section className="card test-introduction">
-      <div className="intro-status"><Badge status={test.status} /></div>
-      <h1>{test.title}</h1><p className="publisher-name"><Icon name="users" size={19} />{test.publisher_name}</p>
+      {test.assessment_kind === 'answer_key' && <p>Qog‘ozda yechgan testingizning javoblarini kiriting. Bu bo‘limda savol matnlari ko‘rsatilmaydi.</p>}
       <div className="intro-facts"><div><Icon name="file" /><strong>{test.total_questions}</strong><span>ta savol</span></div><div><Icon name="clock" /><strong>{test.duration_minutes ?? '∞'}</strong><span>{test.duration_minutes ? 'daqiqa' : 'vaqt cheklanmagan'}</span></div></div>
       {!test.submission_id && <>
         {test.duration_minutes !== null ? <Alert tone="warning">{test.draft_revision != null ? 'Vaqt davom etmoqda.' : 'Vaqt «Testni boshlash» bosilganda boshlanadi.'} Ilovani yopish soatni to‘xtatmaydi. Muddat tugaganda saqlangan javoblar topshiriladi.</Alert> : <p className="field-hint">Vaqt cheklanmagan. Keyinroq davom ettirish mumkin.</p>}
         <ul className="intro-checklist"><li><Icon name="check" size={18} /><span>Javoblar avtomatik saqlanadi.</span></li><li><Icon name="shield" size={18} /><span>Bir marta topshirasiz.</span></li><li><Icon name="chart" size={18} /><span>Javoblar topshirgach, ball va o‘rin test yakunlangach ko‘rinadi.{test.open_questions_count > 0 && ` ${test.open_questions_count} ta ochiq javob tekshiriladi.`}</span></li></ul>
       </>}
-      {test.status === 'finished' && !test.submission_id ? <Alert tone="warning">Bu sessiya yakunlangan. Yangi javoblar qabul qilinmaydi.</Alert> : <button className="full-width" disabled={busy} onClick={() => void open()}>{busy ? 'Ochilmoqda…' : test.submission_id ? 'Natijamni ko‘rish' : test.draft_revision != null ? test.duration_minutes !== null ? 'Testga qaytish' : 'Davom ettirish' : 'Testni boshlash'}<Icon name="arrow" size={18} /></button>}
+      {test.status === 'finished' && !test.submission_id ? <Alert tone="warning">Bu sessiya yakunlangan. Yangi javoblar qabul qilinmaydi.</Alert> : <button className="full-width" disabled={busy} onClick={() => void open()}>{busy ? 'Ochilmoqda…' : test.submission_id ? 'Natijamni ko‘rish' : test.draft_revision != null ? test.duration_minutes !== null ? 'Testga qaytish' : 'Davom ettirish' : test.assessment_kind === 'answer_key' ? 'Javoblarni kiritish' : 'Testni boshlash'}<Icon name="arrow" size={18} /></button>}
     </section> : !error && <Loading label="Test ma’lumotlari yuklanmoqda…" />}
   </>;
 }

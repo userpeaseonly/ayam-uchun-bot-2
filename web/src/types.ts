@@ -18,6 +18,7 @@ export type Visibility = 'public' | 'unlisted';
 export type Scoring = { method: 'legacy_tertile' | 'rasch_v1'; status?: 'pending' | 'provisional' | 'unavailable'; version?: string; participants?: number; warnings?: string[]; label?: string };
 export type Profile = { full_name: string };
 export type TestSummary = { id: number; public_id: string; code: string; title: string; status: string; total_questions: number;
+  assessment_kind?: 'questions' | 'answer_key';
   duration_minutes: number | null; scoring_method?: Scoring['method']; active_attempts?: number; open_questions_count: number; visibility: Visibility; subject: string; publisher_name: string; created_at: string;
   share_url: string; template_id: number | null; standard_price_uzs: number; submission_id: number | null; draft_revision: number | null; score: number | null; rank: number | null };
 export type TeacherCounts = { total: number; active: number; review: number };
@@ -28,6 +29,7 @@ export type Submission = { id: number; auto_submitted?: boolean; answers: { numb
 export type StudentQuestion = Pick<Question, 'number' | 'kind' | 'text' | 'options' | 'passage_id' | 'parts'> & { media: string[] };
 export type AttemptTimer = { started_at: number; deadline_at: number; server_now: number };
 export type StudentTest = {
+  assessment_kind?: 'questions' | 'answer_key';
   timer: AttemptTimer | null;
   id: number; public_id: string; publisher_name: string; code: string; status: string; revision: number; draft: Answers; submission: Submission | null;
   document: { title: string; questions: StudentQuestion[]; passages: (Pick<Passage, 'id' | 'title' | 'text'> & { media: string[] })[] };
@@ -37,7 +39,7 @@ export type Results = {
   scoring?: Scoring;
   submissions: { id: number; first_name: string; last_name: string; user_id: number; total_correct: number; total_score: number | null; rank: number | null; rasch_theta?: number | null; rasch_se?: number | null }[];
   answers: { id: number; submission_id: number; question_num: number; user_answer: string; is_correct: number; grading_status: string; credit?: number | null; parts?: PartGrade[]; ai_feedback: string | null }[];
-  questions: { question_num: number; correct_count: number; assigned_points: number | null; assigned_tier: string | null; difficulty_logit?: number | null; infit?: number | null }[];
+  questions: { question_num: number; correct_count: number; assigned_points: number | null; assigned_tier: string | null; difficulty_logit?: number | null; infit?: number | null; correct_answer?: string | null; content_json?: string | null }[];
 };
 
 export type InvoiceStatus = 'paid' | 'cancelled' | 'failed' | 'pending';

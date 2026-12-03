@@ -1,0 +1,31 @@
+.key-settings-row, .key-parts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.key-row-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+.key-row-heading select { width:auto; max-width:65%; }
+.key-option-count { display:flex; align-items:center; gap:12px; margin-bottom:12px; font-size:12px; color:var(--muted); }
+.key-option-count select { width:auto; padding:6px 10px; }
+.sheet-choices { display:flex; flex-wrap:wrap; gap:8px; }
+.sheet-choices button { min-height:44px; min-width:44px; padding:10px; border:1px solid #dfcbd8; border-radius:10px; }
+.sheet-choices button[aria-pressed="true"] { color:white; background:var(--plum); border-color:var(--plum); }
+.sheet-row > strong { display:block; margin-bottom:12px; }
+.answer-sheet .sheet-row { padding:18px; margin-bottom:12px; }
+.key-rows .key-row { padding:0; margin:16px 0 0; border-top:1px solid var(--line); padding-top:16px; }
+.sheet-row .field:last-child, .key-row .field:last-child { margin-bottom:0; }
+.key-bulk summary { color:var(--plum); font-weight:600; cursor:pointer; }
+.key-bulk[open] summary { margin-bottom:16px; }
+.key-configuration > summary { min-height:44px; cursor:pointer; color:var(--plum); font-weight:600; }
+.published-answer-key summary { cursor:pointer; color:var(--plum); font-weight:600; }
+.published-key-rows > div { display:flex; align-items:start; gap:12px; padding:10px 0; border-bottom:1px solid #eadce5; }
+.published-key-rows > div > span { overflow-wrap:anywhere; min-width:0; }
+.answer-key-editor .attempt-footer, .answer-sheet ~ .attempt-footer { justify-content:space-between; }
+.refined-ui main .key-settings { display:grid; gap:14px; }
+.refined-ui main .key-settings .field, .refined-ui main .key-configuration .field { margin:0; min-width:0; }
+.key-settings-row { grid-template-columns:minmax(80px,.7fr) minmax(0,1.3fr); }
+.key-settings .field :is(input,select) { margin-top:6px; }
+.key-settings > button { justify-self:start; }
+.key-configuration > .field { padding-top:12px; }
+.key-configuration > .field-hint { margin:10px 0 0; }
+.key-rows .field + .field { margin-top:12px; }
+.refined-ui main .key-entry-card > .quick-key-entry { margin:0; padding:0; border:0; }
+@media(max-width:640px) { .refined-ui main .answer-key-editor .key-entry-card { padding:14px; } }
+@media(max-width:370px) { .refined-ui main .answer-key-editor .key-entry-card { padding:10px; } }
+@media(max-width:400px) { .sheet-choices { gap:6px; } .sheet-choices button { min-width:44px; padding:8px; } .key-parts { grid-template-columns:1fr; gap:12px; } .key-settings-row { gap:10px; } }

@@ -46,7 +46,7 @@ export function BrowserLogin<T>({ completed, botUrl, allowBrowser }: { completed
   </>;
 }
 
-export function BrowserPaymentPanel() {
+export function BrowserPaymentPanel({ historyOnly = false }: { historyOnly?: boolean }) {
   const [history, setHistory] = useState<History | null>(null);
   const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState('');
@@ -83,13 +83,13 @@ export function BrowserPaymentPanel() {
     } catch (error) { setError(errorText(error)); } finally { setBusy(false); }
   }
   if (window.Telegram?.WebApp.initData) return null;
-  return <section className="card payment-panel" aria-label="Click va Payme sinov to‘lovlari"><span className="eyebrow">ADMIN UCHUN SINOV · BRAUZER</span><h2>Click va Payme</h2><p>1 000 so‘mlik integratsiya sinovi. Test yoki balans ochilmaydi.</p>
+  return <section className="card payment-panel" aria-label="Click va Payme sinov to‘lovlari"><span className="eyebrow">ADMIN UCHUN SINOV · BRAUZER</span><h2>{historyOnly ? 'Avvalgi to‘lovlar' : 'Click va Payme'}</h2>{!historyOnly && <p>1 000 so‘mlik integratsiya sinovi. Test yoki balans ochilmaydi.</p>}
     {error && <Alert>{error}<button className="quiet" onClick={() => void refresh()}>Holatni yangilash</button></Alert>}
     {!history ? !error && <Loading label="To‘lovlar yuklanmoqda…" /> : <>
-      <details className="payment-terms"><summary>Sinov shartlari<Icon name="file" size={17} /></summary><p>{history.settings.terms_text}</p><small>Versiya: {history.settings.terms_version}</small></details>
+      {!historyOnly && <><details className="payment-terms"><summary>Sinov shartlari<Icon name="file" size={17} /></summary><p>{history.settings.terms_text}</p><small>Versiya: {history.settings.terms_version}</small></details>
       <label className="payment-consent"><input type="checkbox" checked={accepted} disabled={busy} onChange={event => setAccepted(event.target.checked)} /><span>Sinov shartlarini o‘qidim va roziman.</span></label>
       <div className="web-payment-options">{history.settings.providers.map(provider => <div key={provider.id}><strong>{name(provider.id)}</strong><p>{provider.enabled ? provider.environment === 'test' ? provider.id === 'click' ? 'Alohida Click test xizmati' : 'Payme sandbox · haqiqiy pul sarflanmaydi' : 'Jonli muhit · haqiqiy pul sarflanadi' : 'Hali sozlanmagan yoki o‘chirilgan'}</p><button disabled={busy || !accepted || !provider.enabled} onClick={() => void create(provider.id)}>1 000 so‘m · {name(provider.id)}</button></div>)}</div>
-      <p className="muted">To‘lovdan keyin shu saytga qayting. Holat server tasdig‘i bilan yangilanadi.</p>
+      <p className="muted">To‘lovdan keyin shu saytga qayting. Holat server tasdig‘i bilan yangilanadi.</p></>}
       <div className="payment-history-heading"><h3>To‘lovlar tarixi</h3><button className="icon-button" aria-label="Brauzer to‘lov tarixini yangilash" onClick={() => void refresh()}><Icon name="refresh" size={18} /></button></div>
       {!history.orders.length ? <p>Hali to‘lovlar yo‘q.</p> : <ol className="payment-history">{orderPage.items.map(order => <li key={order.id}><div className="payment-row-heading"><strong>{order.amount_uzs.toLocaleString('uz-UZ')} so‘m · {name(order.provider)}</strong><span className={'payment-status payment-' + order.status}>{labels[order.status] || order.status}</span></div><details className="payment-receipt"><summary>Buyurtma raqami</summary><p className="payment-reference">{order.id}</p></details><small>{order.environment === 'test' ? 'Test muhiti' : 'Jonli muhit'} · {new Date(order.created_at).toLocaleString('uz-UZ')}</small>{order.checkout_url && <div className="actions"><a href={order.checkout_url} className="button secondary">To‘lovni davom ettirish</a></div>}</li>)}</ol>}
       <PageControls page={orderPage.page} pages={orderPage.pages} onChange={orderPage.setPage} label="Brauzer to‘lovlari sahifalari" />

@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { MarqueeText } from './marquee-text';
 
 export type IconName = 'arrow' | 'back' | 'book' | 'grid' | 'upload' | 'file' | 'image' | 'check' | 'close' | 'chevron' | 'clock' | 'chart' | 'plus' | 'search' | 'help' | 'send' | 'shield' | 'download' | 'refresh' | 'spark' | 'copy' | 'edit' | 'users' | 'logout' | 'settings' | 'mic' | 'stop' | 'play' | 'pause';
 const paths: Record<IconName, ReactNode> = {
@@ -50,8 +51,11 @@ export function EmptyState({ icon = 'book', title, children, action }: { icon?: 
   return <div className="empty-state"><span className="empty-icon"><Icon name={icon} size={28} /></span><h3>{title}</h3><p>{children}</p>{action}</div>;
 }
 
-export function PageHeading({ title, icon, hint, action }: { title: string; icon: IconName; hint?: string; action?: ReactNode }) {
-  return <div className="page-heading compact-heading"><span className="heading-symbol"><Icon name={icon} size={21} /></span><div><h1>{title}</h1>{hint && <p>{hint}</p>}</div>{action && <div className="heading-action">{action}</div>}</div>;
+export function PageHeading({ title, icon, hint, action, back, backLabel = 'Testlarga qaytish', disabled = false }: { title: string; icon: IconName; hint?: string; action?: ReactNode; back?(): void; backLabel?: string; disabled?: boolean }) {
+  return <div className={'page-heading compact-heading' + (back ? ' section-back-heading' : '') + (action ? ' heading-with-action' : '')}>
+    {back ? <button className="back-link" disabled={disabled} aria-label={backLabel} title={backLabel} onClick={back}><Icon name="back" size={20} /></button> : <span className="heading-symbol"><Icon name={icon} size={21} /></span>}
+    <div className="heading-copy"><h1><MarqueeText text={title} /></h1>{hint && <p>{hint}</p>}</div>{action && <div className="heading-action">{action}</div>}
+  </div>;
 }
 
 export function usePagedList<T>(items: T[], size: number, resetKey: string | number) {
@@ -115,6 +119,11 @@ export function SectionBack({ back, label = 'Testlar' }: { back(): void; label?:
   return <button className="back-link" onClick={back}><Icon name="back" size={17} />{label}</button>;
 }
 
+export function SectionHeading({ back, title, hint, backLabel = 'Testlarga qaytish' }: { back(): void; title: string; hint?: string; backLabel?: string }) {
+  useTelegramBack(back);
+  return <PageHeading icon="back" back={back} backLabel={backLabel} title={title} hint={hint} />;
+}
+
 export function Badge({ status }: { status: string }) {
   return <span className={'badge status-' + status}><span />{statusLabel(status)}</span>;
 }
@@ -143,5 +152,5 @@ export function ConfirmationProvider({ children }: { children: ReactNode }) {
 export function Guide({ open, close }: { open: boolean; close(): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (open) dialog.current?.showModal(); else dialog.current?.close(); }, [open]);
-  return <dialog ref={dialog} className="modal guide-modal compact-dialog" aria-labelledby="guide-title" onCancel={event => { event.preventDefault(); close(); }}><div className="section-heading"><span className="eyebrow">BASIRAT YORDAM</span><button className="icon-button" aria-label="Yordamni yopish" onClick={close}><Icon name="close" /></button></div><h2 id="guide-title">Qisqa qo‘llanma</h2><ol className="guide-steps"><li><span>01</span><div><h3>Bo‘limni tanlang</h3><p>MS yangi testlarda imtihon ishlang yoki mavzulashtirilgan savollarda mashq qiling. Ustoz havolasi testni to‘g‘ridan-to‘g‘ri ochadi.</p></div></li><li><span>02</span><div><h3>Savollarga javob bering</h3><p>Javoblar saqlanadi. Vaqtli testlarda soat to‘xtamaydi.</p></div></li><li><span>03</span><div><h3>Natijangizni kuzating</h3><p>Javoblar topshirgach, ball va o‘rin test yakunlangach ko‘rinadi.</p></div></li></ol><div className="help-note"><Icon name="upload" /><p>O‘qituvchi kabinetida PDF yoki rasmlarni yuklang. Nashrdan oldin savol va javoblarni tekshiring.</p></div><button className="full-width" onClick={close}>Tushunarli<Icon name="check" size={18} /></button></dialog>;
+  return <dialog ref={dialog} className="modal guide-modal compact-dialog" aria-labelledby="guide-title" onCancel={event => { event.preventDefault(); close(); }}><div className="section-heading"><span className="eyebrow">BASIRAT YORDAM</span><button className="icon-button" aria-label="Yordamni yopish" onClick={close}><Icon name="close" /></button></div><h2 id="guide-title">Qisqa qo‘llanma</h2><ol className="guide-steps"><li><span>01</span><div><h3>Bo‘limni tanlang</h3><p>MS yangi testlarda imtihon ishlang, mavzulashtirilgan savollarda mashq qiling yoki Bot tekshiruvida qog‘ozdagi test javoblarini yuboring. Ustoz havolasi testni ochadi.</p></div></li><li><span>02</span><div><h3>Savollarga javob bering</h3><p>Javoblar saqlanadi. Vaqtli testlarda soat to‘xtamaydi.</p></div></li><li><span>03</span><div><h3>Natijangizni kuzating</h3><p>Javoblar topshirgach, ball va o‘rin test yakunlangach ko‘rinadi.</p></div></li></ol><div className="help-note"><Icon name="upload" /><p>O‘qituvchi kabinetida PDF yoki rasmlar yuklang yoki qog‘ozdagi test uchun faqat javob kalitini yarating. Nashrdan oldin kalitni tekshiring.</p></div><button className="full-width" onClick={close}>Tushunarli<Icon name="check" size={18} /></button></dialog>;
 }

@@ -7,7 +7,7 @@ import { StudyCompanion, useStudyCompanion } from './study-companion';
 import { StudentGreeting } from './student-greeting';
 import './tests-home.css';
 
-type TestSection = 'practice' | 'exams';
+type TestSection = 'practice' | 'exams' | 'checker';
 
 export function TestSections({ firstName, open }: { firstName: string; open(section: TestSection): void }) {
   const companion = useStudyCompanion();
@@ -24,7 +24,7 @@ export function TestSections({ firstName, open }: { firstName: string; open(sect
       </div>
       <div className="test-section-slot">
         {companion === 2 && <StudyCompanion />}
-        <button className="practice-entry test-section-entry" disabled><Icon name="chart" size={23} /><span><strong>Bot tekshiruvi (Rash)</strong></span><span className="test-section-status">Tez orada</span></button>
+        <button className="practice-entry test-section-entry" onClick={() => open('checker')}><Icon name="chart" size={23} /><span><strong>Bot tekshiruvi (Rash)</strong><small>Qog‘ozdagi test · Javoblarni tekshirish</small></span><Icon name="arrow" size={18} /></button>
       </div>
     </nav>
   </div>;
@@ -37,6 +37,7 @@ export function StudentTests({ firstName, initialHandle, onFocus, renderAttempt 
   const [section, setSection] = useState<TestSection | 'home'>(() => initialHandle ? 'exams' : 'home');
   useEffect(() => { window.scrollTo({ top: 0 }); }, [section]);
   if (section === 'practice') return <Practice back={() => setSection('home')} onFocus={onFocus} />;
+  if (section === 'checker') return <StudentCatalog section="tests" assessmentKind="answer_key" initialHandle={null} onFocus={onFocus} renderAttempt={renderAttempt} back={() => setSection('home')} />;
   if (section === 'exams') return <StudentCatalog section="tests" initialHandle={initialHandle} onFocus={onFocus} renderAttempt={renderAttempt} back={() => setSection('home')} />;
   return <TestSections firstName={firstName} open={setSection} />;
 }

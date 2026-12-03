@@ -12,7 +12,7 @@ from services.test_document import TestDocument
 
 SUMMARY_SQL = """SELECT t.id, t.public_id, t.code, t.title, t.status,
     t.total_questions, t.open_questions_count, t.visibility, t.subject,
-    t.created_at, t.finished_at, t.template_id, t.duration_minutes, t.scoring_method,
+    t.created_at, t.finished_at, t.template_id, t.duration_minutes, t.scoring_method, t.assessment_kind,
     COALESCE(NULLIF(p.full_name, ''), NULLIF(t.publisher_name, ''), 'Ism hali kiritilmagan') AS publisher_name,
     COALESCE(tt.price_uzs, 5000) AS standard_price_uzs,
     s.id AS submission_id, COALESCE(d.revision, CASE WHEN ta.user_id IS NOT NULL THEN 0 END) AS draft_revision,
@@ -75,12 +75,19 @@ async def summary(test_id, user_id):
     return result
 
 
-async def list_tests(user_id, *, scope="public", query="", subject="", before=None, limit=24):
+async def list_tests(user_id, *, scope="public", query="", subject="", before=None, limit=24, assessment_kind=None):
     if type(limit) is not int or not 1 <= limit <= 24:
         raise PlatformError("Sahifa hajmi 1–24 oralig‘ida bo‘lishi kerak.")
     query, subject = query.strip()[:150], subject.strip()[:80]
     conditions = ["t.document_json IS NOT NULL", "t.status IN ('active', 'finished')"]
     args = [user_id, user_id, user_id]
+    if assessment_kind is not None:
+        if assessment_kind not in ('questions', 'answer_key'):
+            raise PlatformError('Test turi noto‘g‘ri.')
+        conditions.append('t.assessment_kind = ?')
+        args.append(assessment_kind)
+    elif scope == 'public':
+        conditions.append("t.assessment_kind = 'questions'")
     if scope == "public":
         conditions += ["t.visibility = 'public'", "t.status = 'active'", "COALESCE(p.full_name, t.publisher_name) != ''"]
     elif scope == "drafts":
@@ -121,10 +128,10 @@ async def create_session(db, owner_id, template, name, visibility, subject, dura
         code = "T-" + str(secrets.randbelow(900000) + 100000)
     document = TestDocument.model_validate_json(template["document_json"])
     cursor = await db.execute("""INSERT INTO tests(code, title, created_by, total_questions, open_questions_count,
-        document_json, source_import_id, template_id, public_id, visibility, subject, publisher_name, duration_minutes, scoring_method)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'rasch_v1')""",
+        document_json, source_import_id, template_id, public_id, visibility, subject, publisher_name, duration_minutes, scoring_method, assessment_kind)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'rasch_v1', ?)""",
         (code, document.title, owner_id, len(document.questions), sum(q.kind == "open" for q in document.questions),
-         template["document_json"], template["source_import_id"], template["id"], uuid.uuid4().hex, visibility, subject, name, duration_minutes))
+         template["document_json"], template["source_import_id"], template["id"], uuid.uuid4().hex, visibility, subject, name, duration_minutes, template.get('assessment_kind', 'questions')))
     test_id = cursor.lastrowid
     await db.executemany("INSERT INTO questions(test_id, question_num, question_type, correct_answer, ai_instructions, assigned_points, content_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
         [(test_id, q.number, "open" if q.kind == "open" else "closed", q.answer or None, q.rubric,
@@ -164,6 +171,8 @@ async def update_listing(test_id, owner_id, visibility, subject, duration_minute
             raise PlatformError("Avval savol matnlari yuklangan test yarating.", 409)
         from services.timer_service import validate_duration
         duration = validate_duration(test["duration_minutes"] if duration_minutes is UNSET else duration_minutes)
+        if test['assessment_kind'] == 'answer_key' and duration is not None:
+            raise PlatformError('Bot tekshiruvida javoblar o‘qituvchi sessiyani yakunlaguncha qabul qilinadi.')
         if duration != test["duration_minutes"]:
             started = await one(db, "SELECT user_id FROM timed_attempts WHERE test_id = ? LIMIT 1", (test_id,))
             started = started or await one(db, "SELECT user_id FROM answer_drafts WHERE test_id = ? LIMIT 1", (test_id,))

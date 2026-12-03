@@ -51,6 +51,32 @@ Telegram bot built with **aiogram 3**, **aiosqlite**, and **DeepSeek / Gemini** 
 
 ---
 
+## Bot tekshiruvi (Rash)
+
+Qog‘ozda yechiladigan testlar uchun savol matni yoki PDF yuklash shart emas.
+**O‘qituvchi kabineti → Bot tekshiruvi (Rash)** orqali test nomini kiriting va
+5–44 ta savol uchun javoblarni tayyor raqamli kataklarga yozing. Variant harfidan keyin
+keyingi katak avtomatik tanlanadi; Enter keyingi javobga o‘tkazadi. Ochiq savolda
+Shift+Enter orqali muqobil javob qo‘shish, a/b
+qismlarini alohida belgilash mumkin. **MS: 35 variant + 9 a/b** tayyor shakli ham
+bor. To‘liq ism-familiya nashr qiluvchining nomi sifatida ko‘rinadi.
+
+Nashrdan oldin kalitni tekshiring: shu sessiyaning kaliti keyin o‘zgarmaydi.
+Test barcha uchun ochiq yoki faqat havola orqali bo‘lishi mumkin. O‘quvchi
+**Testlar → Bot tekshiruvi (Rash)** bo‘limida yoki ustoz havolasi orqali javoblar
+varag‘ini ochadi. Javoblar saqlanadi va bir marta, tasdiqlashdan so‘ng topshiriladi.
+Ochiq javoblar kalitga solishtiriladi; katta-kichik harf, chetdagi bo‘shliqlar va
+o‘zbek apostrofining odatiy yozilishlari hisobga olinadi. AI taxmin qilmaydi.
+a/b da bitta qism to‘g‘ri bo‘lsa, xom hisobda 0.5 kredit beriladi.
+
+Topshirgach to‘g‘ri, noto‘g‘ri va qisman javoblar darhol ochiladi. O‘qituvchi
+**Testni yakunlash** ni bosgach, yangi javoblar yopiladi va mavjud Rash modeli
+bilan yakuniy T-ball hamda reyting hisoblanadi. Natijalar **Natijalarim**da,
+o‘qituvchi kabinetida va Excel hisobotida mavjud; Telegram xabarlari navbatga
+qo‘yiladi. O‘quvchi uchun alohida taymer yo‘q, qabulni o‘qituvchi yopadi.
+Bu rasmiy sertifikat bali emas; kalibrlash uchun yetarli farqli natijalar
+bo‘lmasa ball o‘rniga mavjud metodika ogohlantirishi ko‘rsatiladi.
+
 ## O'rnatish va Ishga Tushirish
 
 ### Mavzulashtirilgan testlar mashqlar
@@ -334,9 +360,10 @@ price is future business metadata, not a Stars conversion or checkout price.
 
 ### Telegram Stars integration pilot
 
-Payments are currently deferred. Leave `STARS_TEST_PAYMENTS_ENABLED=false` and
-`WEB_TEST_PAYMENTS_ENABLED=false`; no merchant credentials are needed to run
-tests or use the assessments. Unused payment panels stay hidden while disabled.
+Paid assessment access is currently deferred. Leave `STARS_TEST_PAYMENTS_ENABLED=false`
+and `WEB_TEST_PAYMENTS_ENABLED=false` for the older invoice pilots. The separate
+Payme Subscribe sandbox below is opt-in and grants no assessment access.
+No merchant credentials are needed to run tests or use the assessments. Unused payment panels stay hidden while disabled.
 Existing payment history remains available for support and refunds.
 
 The **Profil → Telegram Stars** panel is private to configured admins. It creates
@@ -390,7 +417,107 @@ Deploy using the existing CI image and digest command after the usual backup.
 No new external service or dependency is required. Automated tests use fake Bot
 API responses; native checkout must still be verified in Telegram's test client.
 
-### Standalone browser: Click and Payme pilot
+### Payme card checkout (Subscribe API sandbox)
+
+The test panel is available in **Profil → Sinov to‘lovlari → Karta bilan sinov**
+inside the Telegram Mini App for every signed-in user. It also works in the
+standalone browser. It uses card details and an SMS code without opening the
+Payme phone app. This is a **one-time 1,000 UZS sandbox
+pilot**. No real money, saved cards, auto-renewals, paid test access or wallet
+balance. Click is not required. The older invoice adapters/history remain for
+compatibility; leave their flags disabled.
+
+Use a Payme **Subscribe API virtual terminal**, not a BotFather provider token
+or the Merchant API test site. Put its test credentials in the private `.env`
+(development) or `.env.runtime` (server), never in Git or frontend variables:
+
+```dotenv
+# Optional: only needed for separate browser login, not Mini App testing.
+BROWSER_APP_URL=https://app.basirat.uz
+PAYMENT_SUPPORT_USERNAME=your_actual_support_username
+PAYME_SUBSCRIBE_TEST_ENABLED=true
+PAYME_SUBSCRIBE_TEST_MERCHANT_ID=your_subscribe_test_cash_desk_id
+PAYME_SUBSCRIBE_TEST_KEY=your_subscribe_test_key
+# ADMIN_IDS does not restrict access to this Subscribe sandbox.
+WEB_TEST_PAYMENTS_ENABLED=false
+STARS_TEST_PAYMENTS_ENABLED=false
+```
+
+The Subscribe endpoint is fixed to `https://checkout.test.paycom.uz/api` in both
+client/server code. Changing other payment flags or Merchant API live credentials
+cannot turn this integration into a real-money checkout. Keep normal bot polling
+on its existing Telegram environment.
+
+Rebuild/recreate the running service after changing code/environment (locally:
+`docker compose -f compose.dev.yaml up -d --build bot`), then reopen the Mini App
+from the bot. Choose **Profil → Sinov to‘lovlari → Karta bilan sinov**.
+Students and teachers use their existing Telegram identity; no admin role or
+separate browser login is required. For optional
+standalone testing, open `https://app.basirat.uz/?login=browser` directly in
+Chrome/Safari, approve the matching Telegram login request and return to that
+same browser tab. Accept the sandbox
+conditions, enter a [published Payme test card](https://developer.help.paycom.uz/protokol-subscribe-api/)
+(for example `8600 4954 7331 6478`, expiry `03/99`), request the SMS and use test
+code `666666`. Never enter a real card in the sandbox. Wrong code `000000` must
+fail. Check **Sinov to‘lovi tasdiqlandi**, then **Sinov to‘lovini qaytarish**.
+`cancelling`/Payme state 21 means queued; **Qaytarilgan** requires confirmed
+receipt state 50. Reopen/restart while pending to verify durable recovery.
+
+Card number/expiry and SMS go **from the browser directly to Payme**, with public
+merchant ID only. Their inputs have no `name`, and the forms have no `action`.
+The secret stays on the server. Payme branding, offer link and cardholder consent
+are included. `cards.create` uses `save:false`; the verified token is transient
+memory and is never persisted. Basirat's API accepts a token only, not card data
+or SMS. Do not add request-body logging, session replay or analytics to this form.
+
+**Browser prerequisite:** Payme must allow cross-origin requests from the site's
+origin for `POST`, `Content-Type` and `X-Auth` (including OPTIONS preflight).
+During verification on 2026-12-03 the provided sandbox API accepted server
+requests but returned no CORS permission headers. Ask Payme to enable/support
+direct frontend Subscribe requests for `https://app.basirat.uz` and the local
+test origin. Until that is resolved, the form reports a connection error and
+does not send card details through Basirat as a workaround. Backend sandbox
+success does not prove a browser checkout works end to end.
+
+Migration 12 stores sandbox order IDs, consent version/timestamp, fixed amount,
+Payme receipt ID/state and a one-way token fingerprint (for replay protection).
+Every receipt is checked against merchant, amount/currency, receipt ID and an
+opaque order reference in `description`; the sample cash desk strips unknown
+`account.order_id` fields. No raw provider response is saved or returned: Payme
+can include unmasked card data in `receipts.get`/`get_all`.
+
+Creation and each debit are claimed durably before network calls. Retries with
+the same request ID are idempotent; only one unresolved order per payer is
+allowed. An ambiguous debit is never replayed, even if the current receipt is
+still state 0. Recovery reads the existing receipt after restart. An ambiguous
+creation searches a bounded creation-time window for its exact reference;
+multiple/no conclusive matches require support rather than another charge.
+Pending checks and cancellation recovery continue while new payments are
+disabled, as long as the same sandbox credentials remain configured. Back up
+the database with existing procedures; do not remove unresolved orders or
+change cash desk credentials mid-checkout.
+
+The shared `/api/payme-subscribe` history and `/create`, `/pay`, `/refresh`,
+`/cancel` endpoints accept authenticated browser and Telegram sessions for all
+users. Creation/debit require the global enable flag, valid sandbox credentials,
+support contact and current consent. Each user can only see, pay, refresh or
+cancel their own orders. Existing owners can read history or cancel/refund after
+disabling new orders.
+No generic Payme API proxy is exposed.
+The worker starts with normal bot startup. Automated tests use a fake provider;
+a separate real sandbox smoke check has verified create, SMS, wrong OTP,
+verification, payment state 4, idempotent retry, queued cancellation (21) and
+completed refund (50). The browser test confirmed direct card tokenization
+currently fails while the provider does not return CORS permission headers.
+
+Going live later requires a separate reviewed implementation, Payme approval,
+correct fiscal/service details and explicit access/refund rules. Purchases of
+digital test services **inside Telegram** remain subject to Telegram Stars.
+Opening the sandbox to all signed-in users does not enable real-money purchases
+or establish approval for live digital sales inside Telegram. Use published test
+cards only; no payment grants assessment access in this pilot.
+
+### Older standalone browser invoice pilots: Click and Payme Merchant API
 
 Direct merchant adapters are implemented for Click Shop API and Payme Merchant
 API. They are separate from Telegram invoices and the BotFather provider token.
@@ -599,7 +726,14 @@ Question limits remain 5–44 numbered questions and at most nine open parents.
 Matching questions can have A–F options. a)/b) fields stay inside one numbered
 open question. **a/b qismlar mustaqil tekshiriladi: bittasi to‘g‘ri — 0.5 xom ulush,
 ikkalasi to‘g‘ri — 1. Rash bahosida qisman javob modeli qo‘llanadi.** AI does not establish official keys.
-Paste bulk closed keys (`1:A, 2:F`) or enter them in the editor; enter open rubrics
+Use **Javoblarni tez kiritish** in either teacher editor: question numbers and
+a/b fields are generated automatically. Type a choice letter to advance, use
+Enter for the next field and Shift+Enter for an alternative open answer.
+**Ro‘yxatni joylash** accepts one answer per line (two lines for a/b), or compact
+choice sequences such as `ABCD` or `A B C D`. A starting field and numbered preview
+make the mapping explicit; blank lines preserve their existing answers. The old
+`1:A, 2:F` notation also works. Invalid, duplicate, unknown or excess rows block
+the entire paste. Apply the preview before leaving or publishing. Enter open rubrics
 manually. Separate answer-key PDF extraction is not included in this release.
 
 Student flow: browse the catalog or open a shared link, read the questions/passages, answer, save drafts,
@@ -717,3 +851,10 @@ Imtihondagi ataylab berilgan imlo/uslub xatolari, bo‘sh joylar va matematik
 belgilar avtomatik to‘g‘rilanmaydi. Rasmli manbada ishonchli matn qatlami bo‘lmasa,
 o‘qituvchi asl sahifa bilan solishtiradi. Avval nashr qilingan savollar o‘zgarmaydi;
 ularni tahrirlash yoki qayta import qilib tekshirish kerak.
+
+Teacher workflow: choose **Test yaratish → PDF yoki rasmdan test** or
+**Faqat javob kaliti**. Unfinished work appears under **Davom ettirish**.
+Answer keys now save automatically on the server, including an unfinished pasted
+list; wait for **Saqlandi** before closing Telegram. One unfinished answer-key
+draft is available per teacher. After publication, use **O‘quvchilarga yuborish**;
+use **Tekshirish kerak** to review unresolved answers before announcing results.

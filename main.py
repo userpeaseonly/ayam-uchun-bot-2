@@ -62,8 +62,10 @@ async def main():
         await runner.setup()
         await web.TCPSite(runner, config.WEB_HOST, config.WEB_PORT).start()
         from services.stars_payments import payment_worker
+        from services.payme_subscribe import worker as subscribe_worker
         from services.bot_branding import branding_worker, welcome_suggestions
         workers = [asyncio.create_task(payment_worker(bot)),
+                   asyncio.create_task(subscribe_worker()),
                    asyncio.create_task(branding_worker(bot)),
                    asyncio.create_task(welcome_suggestions.worker()),
                    asyncio.create_task(worker_loop(bot, imports=True)),

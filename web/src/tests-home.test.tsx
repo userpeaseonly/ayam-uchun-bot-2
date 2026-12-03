@@ -5,13 +5,15 @@ import { StudentTests } from './tests-home';
 
 const props = { firstName: 'Aziza', onFocus: () => {}, renderAttempt: () => null };
 
-it('starts with three explicit sections, with Rash unavailable until its workflow is defined', () => {
+it('starts with three available sections including the paper-test checker', () => {
   const html = renderToStaticMarkup(<StudentTests {...props} initialHandle={null} />);
   expect(html).toContain('Test bo‘limlari');
   expect(html).toContain('Mavzulashtirilgan testlar');
   expect(html).toContain('MS yangi testlar');
   expect(html).toContain('Bot tekshiruvi (Rash)');
-  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*?Bot tekshiruvi \(Rash\).*?Tez orada/s);
+  expect(html).toContain('Qog‘ozdagi test · Javoblarni tekshirish');
+  expect(html).not.toContain('disabled=""');
+  expect(html).not.toContain('Tez orada');
   expect(html.match(/class="practice-entry test-section-entry"/g)).toHaveLength(3);
   expect(html).toContain('Xabarlarni to‘xtatish');
   expect(html).toContain('Aziza, Basiratga xush kelibsiz!');

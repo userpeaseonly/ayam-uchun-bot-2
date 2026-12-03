@@ -1,0 +1,7 @@
+.marquee-text { display:block; min-width:0; max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; text-align:start; }
+.marquee-text-content { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+@media(prefers-reduced-motion:no-preference) {
+  .marquee-active .marquee-text-content { display:inline-block; width:max-content; min-width:100%; overflow:visible; vertical-align:top; animation:title-pan var(--marquee-duration) linear 1.5s infinite both; animation-play-state:var(--marquee-play-state); }
+  .marquee-text:hover .marquee-text-content, .marquee-text:active .marquee-text-content, button:focus-visible .marquee-text-content, a:focus-visible .marquee-text-content { animation-play-state:paused; }
+  @keyframes title-pan { 0%,15% { transform:translateX(0); } 50%,65% { transform:translateX(var(--marquee-distance)); } 100% { transform:translateX(0); } }
+}

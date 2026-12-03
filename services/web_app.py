@@ -15,7 +15,7 @@ from services import platform_service as platform
 from services import catalog_service as catalog
 from services import access_policy
 from services import stars_payments as stars
-from services import web_payments, browser_auth, click_payments, payme_payments
+from services import web_payments, browser_auth, click_payments, payme_payments, payme_subscribe
 from services.import_service import media_file
 from services.upload_service import store_source, start_collection
 from services.telegram_auth import verify_init_data, make_session, read_session_context
@@ -57,7 +57,7 @@ async def security(request, handler):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Cache-Control"] = "no-store" if request.path.startswith("/api/") else "no-cache"
-    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://checkout.test.paycom.uz; object-src 'none'; base-uri 'self'; form-action 'self'"
     return response
 
 
@@ -87,11 +87,13 @@ async def me(request):
 
 async def identity_payload(request, identity, audience=None):
     username = request.app.get(BOT_USERNAME_KEY)
-    return {"user": identity, "session_audience": audience or request.get(AUDIENCE_KEY, 'telegram'),
+    audience = audience or request.get(AUDIENCE_KEY, 'telegram')
+    return {"user": identity, "session_audience": audience,
             "is_admin": identity["id"] in config.ADMIN_IDS, "can_teach": True,
             "profile": await catalog.profile(identity["id"]),
             "show_payments": await stars.visible(identity["id"]),
             "show_web_payments": await web_payments.visible(identity['id']),
+            "show_card_payments": await payme_subscribe.visible(identity['id']),
             "bot_import_url": f"https://t.me/{username}?start=import" if username else None}
 
 
@@ -141,6 +143,44 @@ async def web_payment_create(request):
 async def web_payment_order(request):
     require_browser(request)
     return web.json_response(web_payments.public_order(await web_payments.owned_order(request.match_info['order_id'], user(request)['id']), checkout=True))
+
+
+def require_subscribe_session(request):
+    # Authentication is enforced by the security middleware. Both ordinary
+    # students and admins may test the fixed-endpoint sandbox in the Mini App.
+    if request.get(AUDIENCE_KEY) in ('telegram', 'browser'):
+        return
+    raise platform.PlatformError('Hisobingizga qayta kiring.', 401)
+
+
+async def subscribe_history(request):
+    require_subscribe_session(request)
+    return web.json_response(await payme_subscribe.history(user(request)['id']))
+
+
+async def subscribe_action(request):
+    require_subscribe_session(request)
+    # Token only. Card number, expiry and SMS are never accepted by our API.
+    raw = await callback_body(request, 6000)
+    data = json.loads(raw)
+    action = request.match_info['action']
+    fields = {'create': {'request_key', 'terms_version', 'accepted_terms'}, 'pay': {'order_id', 'token'},
+              'cancel': {'order_id'}, 'refresh': {'order_id'}}[action]
+    if not isinstance(data, dict) or set(data) != fields:
+        raise platform.PlatformError('To‘lov maydonlari noto‘g‘ri.')
+    owner = user(request)['id']
+    if action == 'create':
+        result = await payme_subscribe.create_order(owner, data['request_key'], data['terms_version'], data['accepted_terms'])
+    elif action == 'pay':
+        result = await payme_subscribe.pay(owner, data['order_id'], data['token'])
+    elif action == 'cancel':
+        result = await payme_subscribe.cancel(owner, data['order_id'])
+    else:
+        order = await payme_subscribe.owned_order(data['order_id'], owner)
+        if order['next_check'] <= web_payments.now_ms():
+            await payme_subscribe.reconcile(order['id'])
+        result = payme_subscribe.public_order(await payme_subscribe.owned_order(order['id'], owner))
+    return web.json_response(result)
 
 
 async def callback_body(request, limit):
@@ -310,6 +350,22 @@ async def admin_tests(request):
     return web.json_response(page["items"] if request.path.startswith("/api/admin/") else page)
 
 
+async def answer_key_create(request):
+    from services.answer_key_service import create_answer_key
+    data = await body(request)
+    test_id = await create_answer_key(user(request)['id'], data.get('key'), data.get('request_key'), data.get('draft_revision'))
+    return web.json_response({'test_id': test_id}, status=201)
+
+
+async def answer_key_draft(request):
+    from services.answer_key_service import load_key_draft, save_key_draft
+    owner = user(request)['id']
+    if request.method == 'GET':
+        return web.json_response(await load_key_draft(owner))
+    data = await body(request)
+    return web.json_response(await save_key_draft(owner, data.get('draft'), data.get('revision')))
+
+
 async def results(request):
     result = await platform.teacher_results(int(request.match_info["test_id"]), user(request)["id"])
     decorate(request, [result["test"]])
@@ -437,7 +493,7 @@ async def discover(request):
         raise platform.PlatformError("Noma’lum bo‘lim.")
     page = await catalog.list_tests(user(request)["id"], scope=scope, query=request.query.get("q", ""),
         subject=request.query.get("subject", ""), before=int(request.query["before"]) if "before" in request.query else None,
-        limit=int(request.query.get("limit", "24")))
+        limit=int(request.query.get("limit", "24")), assessment_kind=request.query.get('kind'))
     decorate(request, page["items"])
     return web.json_response(page)
 
@@ -491,6 +547,8 @@ def create_web_app():
         web.post('/api/browser-login', browser_login), web.get('/api/browser-login', browser_login),
         web.get('/api/web-payments', web_payment_history), web.post('/api/web-payments/test', web_payment_create),
         web.get('/api/web-payments/orders/{order_id}', web_payment_order),
+        web.get('/api/payme-subscribe', subscribe_history),
+        web.post('/api/payme-subscribe/{action:create|pay|cancel|refresh}', subscribe_action),
         web.post('/api/providers/click/{environment:test|live}/{action:prepare|complete}', click_callback),
         web.post('/api/providers/payme/{environment:test|live}', payme_callback),
         web.post("/api/session", session), web.get("/api/me", me),
@@ -520,6 +578,9 @@ def create_web_app():
     ])
     # Preserve existing deep links/clients while all teacher operations enforce owner ID.
     teacher_routes = [
+        web.get('/api/teacher/answer-key-draft', answer_key_draft),
+        web.put('/api/teacher/answer-key-draft', answer_key_draft),
+        web.post('/api/teacher/answer-keys', answer_key_create),
         web.get("/api/teacher/imports", imports), web.post("/api/teacher/imports", imports),
         web.get("/api/teacher/imports/{import_id}", import_detail), web.put("/api/teacher/imports/{import_id}", import_detail),
         web.post("/api/teacher/imports/{import_id}/explanations", upload_explanation),

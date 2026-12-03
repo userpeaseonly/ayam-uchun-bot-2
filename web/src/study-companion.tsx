@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { nextCompanionRotation, readCompanionRotation, type CompanionRotation } from './study-companion-rotation';
 
-// Keep the appearance budget across home-page visits; remember the shuffled
-// order across reopenings so students see every card before a repeat.
-let appearances = 0;
+// Remember the shuffled order across visits so every card gets a turn.
 let rotation: CompanionRotation | undefined;
 const rotationKey = 'basirat.study-companion.rotation';
 
@@ -11,13 +9,15 @@ export function useStudyCompanion() {
   const [section, setSection] = useState<number | null>(null);
   useEffect(() => {
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let appearances = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const repeatDelay = () => 10_000 + Math.floor(Math.random() * 4_001);
     const clear = () => { clearTimeout(timer); setSection(null); };
     const schedule = (delay: number) => {
       clear();
-      if (motion.matches || document.hidden || appearances >= 3) return;
+      if (motion.matches || document.hidden || appearances >= 6) return;
       timer = setTimeout(() => {
-        if (motion.matches || document.hidden || appearances >= 3) return;
+        if (motion.matches || document.hidden || appearances >= 6) return;
         if (!rotation) {
           try { rotation = readCompanionRotation(window.localStorage.getItem(rotationKey)); }
           catch { rotation = readCompanionRotation(null); }
@@ -27,11 +27,11 @@ export function useStudyCompanion() {
         catch { /* Continue with the in-memory rotation if storage is disabled. */ }
         appearances += 1;
         setSection(rotation.last);
-        timer = setTimeout(() => schedule(30_000), 2_400);
+        timer = setTimeout(() => schedule(repeatDelay()), 2_400);
       }, delay);
     };
-    const idle = () => schedule(30_000);
-    schedule(appearances === 0 ? 1_800 : 30_000);
+    const idle = () => schedule(repeatDelay());
+    schedule(1_200);
     document.addEventListener('pointerdown', idle, { passive: true });
     document.addEventListener('keydown', idle);
     document.addEventListener('scroll', idle, { passive: true, capture: true });

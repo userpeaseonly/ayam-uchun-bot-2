@@ -72,3 +72,9 @@ PAYME_TEST_MERCHANT_ID = os.getenv("PAYME_TEST_MERCHANT_ID", "")
 PAYME_TEST_KEY = os.getenv("PAYME_TEST_KEY", "")
 PAYME_MERCHANT_ID = os.getenv("PAYME_MERCHANT_ID", "")
 PAYME_KEY = os.getenv("PAYME_KEY", "")
+
+# Subscribe card checkout is a separate sandbox pilot for signed-in users. Its endpoint
+# is fixed in code; these settings cannot enable live charges or auto-renewal.
+PAYME_SUBSCRIBE_TEST_ENABLED = os.getenv("PAYME_SUBSCRIBE_TEST_ENABLED", "false").lower() == "true"
+PAYME_SUBSCRIBE_TEST_MERCHANT_ID = os.getenv("PAYME_SUBSCRIBE_TEST_MERCHANT_ID", "")
+PAYME_SUBSCRIBE_TEST_KEY = os.getenv("PAYME_SUBSCRIBE_TEST_KEY", "")

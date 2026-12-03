@@ -1,0 +1,20 @@
+.payme-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.payme-card-heading h2 { margin: 6px 0 0; }
+.payme-card-heading img { object-fit: contain; flex: none; }
+.payme-sandbox-notice { background: #fff5e7; color: #845319; border: 1px solid #ebd5b4; padding: 10px 12px; border-radius: 12px; font-size: .82rem; }
+.payme-card-form { display: grid; gap: 14px; margin: 16px 0; }
+.payme-card-form label:not(.payment-consent) { display: grid; gap: 7px; font-size: .88rem; font-weight: 600; }
+.payme-card-form input:not([type="checkbox"]) { width: 100%; min-height: 48px; font-size: 1rem; font-variant-numeric: tabular-nums; }
+.payme-card-form .payme-expiry { max-width: 140px; }
+.payme-card-form .payment-consent { font-weight: 400; }
+.payme-order-state { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-top: 12px; }
+.payme-order-state > svg { flex-shrink: 0; margin-top: 2px; }
+.payme-order-state > div { min-width: 0; }
+.payme-order-state strong { font-size: .9rem; }
+.payme-order-state small { display: block; overflow-wrap: anywhere; font-size: .72rem; margin-top: 5px; }
+.payme-data-note, .payme-powered { font-size: .76rem; color: var(--muted); line-height: 1.5; }
+.payme-powered { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 16px; }
+.payme-powered a { color: var(--plum); }
+.payme-history { margin-top: 18px; }
+.payme-history summary { cursor: pointer; font-size: .88rem; font-weight: 600; }
+.payme-history small { display: block; }

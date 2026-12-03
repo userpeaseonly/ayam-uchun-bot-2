@@ -130,7 +130,8 @@ async def process_test_code_input(message: Message, code: str, state: FSMContext
         keyboard = get_mini_app_keyboard(test["code"])
         if keyboard:
             await state.clear()
-            await message.answer("📱 Savollar va javoblar uchun Mini App'ni oching:", reply_markup=keyboard)
+            prompt = "📱 Qog‘ozdagi testingizning javoblarini Mini App’da kiriting:" if test.get("assessment_kind") == "answer_key" else "📱 Savollar va javoblar uchun Mini App'ni oching:"
+            await message.answer(prompt, reply_markup=keyboard)
             return
 
     questions = await get_questions_for_test(test["id"])

@@ -30,11 +30,46 @@
 .review-traversal button { min-height: 44px; font-size: 12px; padding: 10px 14px; }
 .review-footer-status small { display: block; font-size: 11px; margin-top: 5px; color: #796272; }
 .refined-ui main .editor-footer.review-footer > .actions { margin: 0; }
+.refined-ui main .editor-footer.review-footer > .review-footer-status { display:grid; gap:4px; min-width:0; }
+.review-footer-status .save-state { white-space:normal; }
+.refined-ui main .review-footer-status > small { margin:0; max-width:none; text-align:left; }
+.review-question-map { margin:0 0 16px; border:1px solid var(--line); border-radius:10px; padding:0 12px; }
+.review-question-map > summary { display:flex; align-items:center; gap:8px; min-height:44px; cursor:pointer; list-style:none; font-size:13px; font-weight:600; color:var(--plum); }
+.review-question-map > summary::-webkit-details-marker { display:none; }
+.review-question-map > summary > span { margin-left:auto; font-size:12px; color:var(--muted); font-weight:400; }
+.review-question-map[open] > summary > .icon:last-child { transform:rotate(90deg); }
+.refined-ui main .editor-layout .review-question-map .question-nav { display:grid; grid-template-columns:repeat(auto-fill,minmax(44px,1fr)); margin:8px 0 12px; }
+.review-question-map .question-nav button { min-width:0; min-height:44px; }
+.document-overview .overview-top input { color:var(--plum); }
+/* Closed sections should occupy only their tap row, without inherited margins. */
+.refined-ui main :is(.settings-disclosure,.review-question-map,.teacher-optional-explanation,.teacher-question-tools,.review-passage) > summary { margin:0; }
+.refined-ui main .settings-disclosure { margin-top:12px; padding-top:8px; }
+.refined-ui main .settings-disclosure > summary { min-height:44px; }
+.refined-ui main .document-overview .document-meta { margin-top:12px; padding-top:0; }
+.document-overview .warning-details { margin:12px 0 0; padding:8px 12px; }
+.warning-details > summary { min-height:44px; gap:8px; }
+.warning-details > summary > .icon:first-child { margin-left:0; transform:none; }
+.warning-details > summary > span, .review-passage > summary > span { min-width:0; overflow-wrap:anywhere; }
+.review-passage > summary > .icon:first-child { margin-left:0; transform:none; }
+.refined-ui main .question-edit-details .field { margin:12px 0; }
+.refined-ui main .question-edit-details > .question-settings { margin:0; padding:0; border:0; }
+.refined-ui main .question-settings[open] > summary { margin-bottom:12px; }
+.question-edit-details textarea { font-size:16px; }
+.refined-ui main .question-edit-details .option-editor { align-items:flex-start; margin:12px 0; }
+.refined-ui main .question-edit-details .option-editor > b { padding-top:12px; }
+.refined-ui main .question-edit-details .option-editor .icon-button { width:44px; height:44px; min-height:44px; }
+.question-edit-details .field-heading { margin:16px 0 8px; }
+.refined-ui main .question-edit-details .part-key-editor { margin:16px 0; padding:14px 0 0; border:0; border-top:1px solid var(--line); border-radius:0; }
+.part-key-editor .field:last-child { margin-bottom:0; }
+.refined-ui main .question-edit-details .format-help > summary { min-height:44px; margin:0; }
+.question-edit-details .format-help[open] > summary { margin-bottom:12px; }
+.teacher-optional-explanation > .voice-explanation { border:0; border-radius:0; background:transparent; padding:0; margin:12px 0; }
 @media (max-width: 900px) {
-  .refined-ui main .editor-footer.review-footer { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 12px; }
-  .review-traversal { grid-column: 1 / -1; grid-row: 1; justify-content: space-between; }
+  .refined-ui main .editor-footer.review-footer { grid-template-columns:minmax(0,1fr); gap:6px; padding:10px; }
+  .review-traversal { grid-column:1; grid-row:2; justify-content:space-between; gap:8px; }
   .review-traversal button { flex: 1; }
-  .review-footer-status { grid-row: 2; }
-  .refined-ui main .editor-footer.review-footer > .actions { grid-row: 2; gap: 8px; }
-  .refined-ui main .editor-footer.review-footer > .actions button { padding: 9px 11px; font-size: 11px; min-height: 42px; }
+  .refined-ui main .editor-footer.review-footer > .review-footer-status { grid-row:1; display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:8px; }
+  .review-footer-status .save-state, .refined-ui main .review-footer-status > small { font-size:11px; line-height:1.4; }
+  .refined-ui main .editor-footer.review-footer > .actions { grid-row:3; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .refined-ui main .editor-footer.review-footer > .actions button { padding:9px; font-size:11px; min-height:44px; height:100%; }
 }

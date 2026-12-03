@@ -27,7 +27,7 @@ async def source_status(test_id, user_id):
     require_curator(user_id)
     async with get_db_connection() as db:
         test = await one(db, 'SELECT * FROM tests WHERE id=?', (test_id,))
-        if not test or test['created_by'] not in config.ADMIN_IDS or not test['document_json'] or not test['template_id']:
+        if not test or test['created_by'] not in config.ADMIN_IDS or not test['document_json'] or not test['template_id'] or test['assessment_kind'] == 'answer_key':
             raise PlatformError('Basiratning savollari tayyor testi kerak.', 404)
         source = await one(db, 'SELECT id,enabled FROM practice_sources WHERE bank_id=? AND template_id=?', (BANK, test['template_id']))
     return {'enabled': bool(source and source['enabled']), 'source_id': source['id'] if source else None}
@@ -40,7 +40,7 @@ async def set_source(test_id, user_id, enabled):
     async with get_db_connection() as db:
         await db.execute('BEGIN IMMEDIATE')
         test = await one(db, 'SELECT * FROM tests WHERE id=?', (test_id,))
-        if not test or test['created_by'] not in config.ADMIN_IDS or not test['document_json'] or not test['template_id']:
+        if not test or test['created_by'] not in config.ADMIN_IDS or not test['document_json'] or not test['template_id'] or test['assessment_kind'] == 'answer_key':
             raise PlatformError('Faqat Basiratning savollari tayyor testini qo‘shish mumkin.', 404)
         source = await one(db, 'SELECT * FROM practice_sources WHERE bank_id=? AND template_id=?', (BANK, test['template_id']))
         if source:

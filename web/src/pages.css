@@ -4,6 +4,10 @@
 .heading-symbol { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 12px; background: #f3e5ee; border: 1px solid #ecd6e3; color: var(--plum); flex-shrink: 0; }
 .refined-ui main .compact-heading h1 { font-family: inherit; font-size: 23px; font-weight: 650; line-height: 1.35; letter-spacing: -.025em; margin: 0; }
 .refined-ui main .compact-heading p { font-size: 12px; line-height: 1.5; margin: 4px 0 0; overflow-wrap: anywhere; }
+.refined-ui main .compact-heading.section-back-heading { grid-template-columns: 44px minmax(0, 1fr); gap: 12px; }
+.section-back-heading > div { min-width: 0; }
+.section-back-heading h1 { overflow-wrap: anywhere; }
+.section-back-heading button.back-link { width: 44px; height: 44px; padding: 0; margin: 0; justify-content: center; align-self: start; }
 .heading-action { justify-self: end; }
 .heading-action > button { white-space: nowrap; }
 .refined-ui main :where(.card):not(.catalog-card) { border-radius: 16px; border-color: #e8dce4; padding: 20px; margin-bottom: 16px; box-shadow: 0 3px 12px #571f3f03; }
@@ -274,3 +278,63 @@ button.profile-teacher-link:hover:not(:disabled) { background: #f1e1eb; }
 .scoring-note > strong { color: var(--plum, #571f3f); }
 .scoring-note > p { margin: .5rem 0; }
 .scoring-note .scoring-help { margin-bottom: 0; }
+
+/* Teacher workflow: show the next task before secondary controls. */
+.teacher-resume-list { margin-bottom:20px; }
+.teacher-resume-list h2 { font-size:16px; margin:0 0 10px; }
+.refined-ui main button:is(.teacher-resume-card,.teacher-create-option) { display:flex; align-items:center; gap:12px; width:100%; padding:16px; min-height:72px; text-align:left; color:var(--plum); background:#fff; border:1px solid #e5d6e0; border-radius:14px; }
+.teacher-resume-card + .teacher-resume-card { margin-top:8px; }
+:is(.teacher-resume-card,.teacher-create-option) > span { flex:1; min-width:0; display:grid; gap:5px; }
+:is(.teacher-resume-card,.teacher-create-option) strong { font-size:16px; line-height:1.4; overflow-wrap:anywhere; }
+:is(.teacher-resume-card,.teacher-create-option) small { font-size:13px; font-weight:400; line-height:1.5; color:#796272; }
+:is(.teacher-resume-card,.teacher-create-option) > .icon { flex-shrink:0; }
+.refined-ui main button:is(.teacher-resume-card,.teacher-create-option):hover:not(:disabled) { color:var(--plum); background:#f8edf3; border-color:#c6a4ba; }
+.teacher-create-options { display:grid; grid-auto-rows:1fr; gap:12px; }
+.refined-ui main .creation-heading { align-items:center; gap:8px; }
+.creation-heading h2 { flex:1; min-width:0; margin:0; }
+.creation-heading .creation-back { color:var(--plum); background:var(--pink-light); }
+.refined-ui main .creation-heading .icon-button { width:44px; height:44px; min-height:44px; }
+.teacher-upload-methods { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:14px 0; }
+.teacher-upload-methods button { min-width:0; min-height:72px; padding:10px 8px; flex-direction:column; gap:6px; font-size:13px; }
+.teacher-review-next { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; padding:14px; border-radius:12px; border:1px solid #edcea1; background:#fff6e8; color:#88531b; margin-bottom:16px; font-size:14px; }
+.teacher-review-filters { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0; }
+.teacher-review-filters button { min-height:44px; font-size:14px; }
+.teacher-publish-success { display:flex; gap:12px; align-items:center; padding:16px; background:var(--forest-light); color:var(--forest); border-radius:14px; margin:12px 0; }
+.teacher-publish-success p { margin:4px 0 0; font-size:14px; }
+.teacher-scoring-details { margin-bottom:14px; }
+.teacher-scoring-details summary { cursor:pointer; color:var(--plum); min-height:44px; display:flex; align-items:center; font-size:14px; }
+.mode-teacher main .field :is(input,textarea,select), .mode-teacher main .key-row-heading select { font-size:16px; }
+.mode-teacher main .answer-key-picker label { min-width:48px; min-height:48px; }
+.mode-teacher main .test-quick-actions { flex-wrap:wrap; }
+@media(max-width:640px) {
+  .mode-teacher main .field-hint { font-size:13px; line-height:1.6; }
+  .mode-teacher main .finish-panel { align-items:stretch; }
+  .mode-teacher main .finish-panel .actions { flex-wrap:wrap; }
+  .mode-teacher main .finish-panel .actions button { flex:1 1 180px; min-height:48px; }
+  .mode-teacher main .test-quick-actions > a { flex:1 1 180px; }
+}
+.teacher-optional-explanation { margin:16px 0; border-top:1px solid #eadce5; border-bottom:1px solid #eadce5; }
+.teacher-optional-explanation > summary { display:flex; align-items:center; gap:8px; min-height:48px; color:var(--plum); cursor:pointer; font-size:14px; }
+.teacher-optional-explanation > summary span { margin-left:auto; font-size:12px; font-weight:400; color:#796272; }
+.teacher-question-tools > summary { min-height:44px; display:flex; align-items:center; font-size:13px; cursor:pointer; color:#796272; }
+.upload-thumbnail { width:48px; height:60px; object-fit:contain; border:1px solid #eadce5; border-radius:6px; background:white; }
+.local-upload .file-list li { display:grid; grid-template-columns:25px 40px minmax(0,1fr) auto; gap:8px; }
+.file-list .upload-thumbnail { width:40px; height:50px; }
+.file-list .file-info { min-width:0; }
+.file-info > span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.file-controls { display:flex; gap:4px; }
+.file-list .file-controls button { width:44px; min-height:44px; height:44px; }
+@media(max-width:400px) {
+  .local-upload .file-list li { grid-template-columns:25px 36px minmax(0,1fr); gap:4px 8px; }
+  .file-list .file-order, .file-list .upload-thumbnail { grid-row:1 / span 2; }
+  .file-list .upload-thumbnail { width:36px; height:46px; }
+  .file-list .file-controls { grid-column:3; justify-self:end; }
+}
+
+/* Keep section navigation, title and its primary action on one row. */
+.refined-ui main .compact-heading > .heading-copy { min-width:0; }
+.refined-ui main .compact-heading.section-back-heading.heading-with-action { grid-template-columns:44px minmax(0,1fr) auto; }
+.refined-ui main .compact-heading .heading-action { min-width:0; }
+.refined-ui main .compact-heading .heading-action .save-state { white-space:nowrap; font-size:11px; }
+.refined-ui main .teacher-resume-card strong, .refined-ui main .test-list-row .list-title strong { display:block; min-width:0; }
+.refined-ui main .teacher-resume-card strong { line-height:1.4; }

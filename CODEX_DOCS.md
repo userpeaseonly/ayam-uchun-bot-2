@@ -534,6 +534,12 @@ forest green marks final submission and accepted answers. Content entrance and
 press transitions respect reduced-motion preferences. Header and global
 navigation styles remain unchanged.
 
+The three student test-section lists use `SectionHeading`: an outlined 44×44
+back button beside the title, with an optional short subtitle below the title.
+Titles stay on one line within the available space; redundant section icons and separate
+back rows are omitted. Practice uses “Vaqtsiz mashq”. The component retains
+Telegram's native back-button binding and an accessible button label.
+
 `StudentGreeting` on the section chooser rotates twelve short Uzbek messages,
 including the student's name and a local time-of-day greeting. Messages remain
 readable for 5–7 seconds, then erase and type the next suggestion (roughly 7–9
@@ -546,15 +552,77 @@ or resumes rotation. Hidden sizing copies reserve the maximum message height,
 and assistive technology receives one stable heading rather than live typing.
 
 The Testlar section chooser has a decorative, inline SVG study cat above the
-three section cards, including the coming-soon Rash card. `study-companion.tsx`
-limits it to three 2.4-second appearances per app opening (including home-page
-revisits), spaced by 30 seconds of inactivity. A shuffled rotation visits each
+three section cards, including the paper-test Rash checker. `study-companion.tsx`
+limits it to six 2.4-second appearances per home-page visit. The first appears
+after 1.2 seconds; subsequent appearances wait 10–14 seconds after hiding, with
+interaction restarting that quiet interval. Returning home resets the appearance
+budget. A shuffled rotation visits each
 card once before repeating; localStorage preserves the remaining order across
 reopenings, with an in-memory fallback when storage is unavailable. Consecutive
 appearances never repeat a card, including across shuffled rounds. Pointer, keyboard and scroll input
 cancel the appearance; hidden pages and reduced-motion preferences suppress it.
 The mascot is hidden from assistive technology and never intercepts clicks.
 No image download, AI request or animation library is involved.
+
+### Paper-test answer-key checker
+
+Migration 10 adds `tests.assessment_kind` and `test_templates.assessment_kind`
+(`questions` by default, or `answer_key`) plus idempotent answer-key creation
+requests. Existing assessments and frozen scores retain their type and scoring.
+`POST /api/teacher/answer-keys` accepts `{key, request_key}`; the validated key has
+title, public/unlisted visibility and 5–44 consecutively numbered questions.
+Choice keys specify A–F and their option count; open keys specify accepted
+answers; a/b keys specify both parts' accepted alternatives. There are at most
+nine open parents. No question text, AI rubric, media or inferred grading is
+accepted. An owner profile with a full name is required, including for external
+teachers. A request retry is atomic; reusing its key for another payload is a
+409. Published keys are immutable and reusable in new independent sessions.
+
+`answer_key_service` converts the key to the existing document structure with
+number-only question labels. Keys stay server-side; student documents use the
+same strict allowlist. Sessions use `rasch_v1`, the normal draft/submission and
+result endpoints, independent a/b grading, finalization, durable final-result
+notifications and Excel export. Accepted answers are normalized, deterministic
+matches; blank or unmatched answers are incorrect immediately and create no AI
+jobs. The student sees correctness and partial credit after submitting, but
+score, rank and the calibration summary only after the owner closes submissions.
+There is no per-student timer in this mode. Existing Rasch warnings and
+unavailable-score cases still apply; no fallback score is invented.
+
+`/api/catalog?kind=answer_key` supplies the checker catalog; default public
+discovery remains full-question tests. Draft lists filter by the current kind;
+results and teacher lists include both. Public discovery excludes unlisted keys,
+whose normal opaque share links work without a separate code workflow. Linked
+introductions identify the kind so returning goes to the corresponding catalog.
+Answer-only templates cannot be curated into the question practice bank.
+
+`AnswerKeyEditor` offers a compact quick-entry grid and an MS 35+9 preset,
+validates every key, confirms immutable publication and guards unsaved exits.
+`AnswerSheet` renders compact numbered choices/open/a/b fields inside the
+existing Attempt autosave, retry, preview, single-submission and celebration
+flow. Teachers manage sessions in the existing results dashboard and can view
+the published key there; student result cards label this mode as Bot tekshiruvi.
+
+Both the answer-key builder and full-question import review use `QuickKeyEntry`.
+`documentKeySlots` flattens question types into numbered choice/open/part fields;
+numbers never have to be typed. Choice input normalizes case and advances focus,
+Enter moves to the next field, and Shift+Enter adds an accepted alternative to an
+open field. Existing choice values select on focus for easy correction. Open
+fields span the grid width and display multiple alternatives. Rubrics, question
+content, audio and untouched accepted alternatives remain intact. Import review
+uses its existing autosave and readiness logic; the paper-test builder keeps the
+normal publication confirmation and unsaved-exit guard.
+
+The optional paste panel accepts positional lines, compact/spaced/comma-separated
+choice runs, or legacy numbered keys. a/b parts occupy distinct successive slots.
+Teachers can select a starting slot; internal blank lines advance the position
+without overwriting existing answers. Open phrases, punctuation and short words
+are not split into choices. A numbered preview is required before application.
+Invalid labels, unknown/duplicate numbers, ambiguous parent-only a/b keys and
+excess input reject the whole patch. Pending paste text prevents publishing or
+quietly leaving an import; a paper draft asks before discarding it. No AI request
+or new backend format is involved. Parser and immutable document-patch tests
+cover mixed types, partial lists, a/b mapping, legacy syntax and atomic failure.
 
 Student detail/assessment views hide global navigation. They retain explicit
 back actions, Telegram BackButton support, autosave, progress, question map,
@@ -665,3 +733,124 @@ same source page's native text contains the matching apostrophe word and does
 not contain the original underscore token. Ambiguous tokens/replacement glyphs
 raise review warnings. No dictionary spell-check or silent published-test
 rewrite is permitted: intentional linguistic mistakes are exam content.
+
+### Guided teacher workflow and durable key drafts
+
+The cabinet uses one `Test yaratish` entry with two choices: a PDF/image test or
+an answer key for a paper test. File imports reveal either Telegram instructions
+or the device picker, with local image thumbnails and page ordering. Unfinished
+imports and the saved key draft appear above the test library.
+
+Migration 11 adds `teacher_key_drafts`. Each teacher has one active answer-key
+draft, scoped by the authenticated owner ID. GET/PUT
+`/api/teacher/answer-key-draft` stores incomplete titles/rows, inactive answer
+variants, the stable publication request ID, and an unapplied pasted list.
+The editor saves after 800 ms and flushes before navigation/publication.
+Optimistic revisions reject competing edits; an identical retry of a lost save
+response is safe. Publication with `draft_revision` checks the revision and
+request ID, then clears the draft in the same transaction as creation. A retained
+revision tombstone prevents an old tab from resurrecting a published draft.
+Existing publication clients without draft metadata keep their prior contract.
+There is no browser-only storage of teacher answer keys. `Saqlandi` means the
+server acknowledged the current content; failed saves block navigation.
+
+Quick key entry defaults to large answer buttons, with an optional typing mode
+and paste preview. Key-question settings show one selected question at a time;
+choice rows link directly to their settings. Reducing the question count or
+applying the MS preset confirms before discarding entered answers. PDF review
+has a first-incomplete-question action, a final title/count/time/visibility
+summary, and `Saqlab chiqish`. Voice explanations and question add/delete tools
+are secondary disclosures; active voice work cannot be hidden by collapsing its
+panel. Source comparison and all prior save/voice guards remain available.
+
+Teacher review keeps the question-number grid behind `Savol tanlash`; selecting
+a number or using previous/next closes the grid after a successful save and
+focuses the question heading. PDF titles use the same single-line input pattern
+as answer keys. On mobile, review save status, traversal, and publication actions
+occupy separate footer rows. Upload filenames truncate within a bounded grid,
+with reorder/remove controls retained on-screen. Key settings keep count and
+visibility together; per-question settings use one panel without nested cards.
+In tap entry, numbered settings buttons precede A–D on one row with 44px targets;
+five/six-option rows use a balanced grid on mobile.
+
+Creation choices share equal-height rows. The file-import header includes the
+return-to-type control; Telegram/device choices sit side by side, and the device
+picker omits a repeated heading. Review disclosures have consistent closed-row
+spacing and left-aligned warning/passage icons. Teacher text fields grow with
+their content and phone width, up to 320px before scrolling; short a/b prompts,
+rubrics and exact answers no longer reserve large empty boxes. This behavior is
+limited to teacher editors; student answer fields retain their existing sizing.
+
+The owner results screen prioritizes sharing after publication. Finalization
+controls appear once submissions exist. `Tekshirish kerak` filters both the
+participant list and their answers to unresolved grading, with next-batch /
+next-student navigation. All participants remain accessible for checking already
+graded answers. Rasch diagnostics are in expandable details. Finalizing still
+uses the existing active-attempt/pending-grading gates and immutable scoring;
+this change does not change scores, permissions, or payment behavior.
+
+`PageHeading` also accepts a back action, accessible label and disabled state,
+placing back/title/primary action in a single grid row. Teacher cabinet, creation,
+import review, answer-key editing, owner results, student introduction/attempt
+and practice-question screens use this layout. The owning screens retain their
+existing native Telegram back bindings and save/exit guards; `PageHeading`
+does not register a second handler.
+
+`MarqueeText` keeps test names on one line in headings, resume cards, teacher
+lists and student catalog/results cards. Resize/font observers measure actual
+overflow; short names do not animate. Long names pan only to the measured end
+and back, with pauses at either end. Hidden/offscreen text pauses, as do hovered
+titles and keyboard-focused buttons. Reduced motion uses static ellipsis; the
+complete text remains available to accessibility APIs and through the native
+title tooltip. There is one text copy and no repeating announcement or timer.
+The shared brand header and global navigation are unchanged.
+
+## Payme Subscribe card checkout sandbox
+
+`services/payme_subscribe.py` is an isolated one-time sandbox adapter,
+separate from `payme_payments.py` (Merchant API) and Stars. Migration 12 adds
+`payme_subscribe_orders`; there are no pricing/access-policy changes. The new
+config prefix is `PAYME_SUBSCRIBE_TEST_*`; endpoint is hardcoded to Payme's test
+host, amount fixed to 100000 tiyin, and purpose constrained to integration_test.
+Authenticated browser or Telegram sessions, current consent version,
+valid credentials/support contact and the enable flag gate creation/debit.
+All signed-in users, including students outside `ADMIN_IDS`, can use the panel.
+Order reads, payment, refresh and cancellation are scoped to the authenticated
+owner and bot ID; users cannot operate on another payer's receipts. History and
+cancellation remain for prior owners when disabled. Mini App QA does not require a browser login or
+`BROWSER_APP_URL`; the latter remains necessary for separate browser login.
+
+Frontend `payme-client.ts` sends card/SMS directly to Payme with public merchant
+ID only and `save:false`. The form (`payme-card-checkout.tsx`) is shown to all
+signed-in users in Telegram and the browser, uses no named card inputs or
+form action, and contains the official
+Payme logo/offer/authorization notice. Secret and card tokens never enter browser
+storage; server persists only a SHA256 token fingerprint. Never add body logging,
+analytics or session replay to payment code. Payme receipt responses may contain
+unmasked PAN; only explicit safe order fields reach storage/API/UI.
+
+Receipt description binds an opaque order ID because the shared Payme test
+cash desk ignores unknown account fields. Settlement additionally verifies
+merchant ID, receipt ID, fixed amount/currency, state and pay_time. State 4 is
+paid; 21 is cancelling, never refunded until 50. Leased DB claims keep network
+calls outside write transactions, prevent double debits, and allow recovery
+after process death. Debits are sent at most once, never retried on ambiguity;
+read the existing receipt. Lost create responses use bounded get_all discovery,
+with ambiguous results held for support. Old adapters/history are retained;
+when the card panel is present, old invoice panels show history only.
+
+`AccountPayments` centralizes profile visibility: the Payme sandbox appears for
+every signed-in user while enabled, and for existing owners with history while
+disabled. The sandbox has no admin-only labels. Old Merchant API invoices retain
+their existing browser-only restrictions. This integration diagnostic grants no
+digital service and never changes the fixed sandbox endpoint; live paid test
+access in Telegram still requires Stars.
+
+Payme's provided sandbox credentials were validated using published test-card
+data; wrong OTP was rejected, a 1000 UZS simulated debit reached state 4, and
+cancellation progressed through state 21 to a confirmed state 50 refund.
+Direct browser use still requires Payme CORS support: their sandbox responded
+without Access-Control headers during server checks. Do not proxy raw card data
+through our backend to circumvent this. See README for setup/test steps and
+the remaining browser prerequisite. The fixed sandbox path cannot enable live
+payments, recurring subscriptions, saved cards, or assessment entitlements.

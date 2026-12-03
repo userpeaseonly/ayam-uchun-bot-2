@@ -31,6 +31,9 @@
 !web/index.html
 !web/src/
 !web/src/*
+!web/public/
+!web/public/*.svg
+!web/public/*.png
 web/node_modules/
 web/dist/
 **/__pycache__/
