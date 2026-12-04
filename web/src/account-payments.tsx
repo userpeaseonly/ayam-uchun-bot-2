@@ -9,7 +9,7 @@ type PaymentIdentity = {
   show_web_payments: boolean;
 };
 
-// The Payme sandbox is available to every signed-in Mini App user. Older
+// Payme card checkout is available to every signed-in Mini App user. Older
 // merchant invoices retain their separate browser-only contract.
 export function AccountPayments({ identity, stars, cards, invoices }: {
   identity: PaymentIdentity; stars: ReactNode; cards: ReactNode; invoices: ReactNode;
@@ -18,7 +18,7 @@ export function AccountPayments({ identity, stars, cards, invoices }: {
   const showInvoices = identity.session_audience === 'browser' && identity.show_web_payments;
   if (!identity.show_payments && !showCards && !showInvoices) return null;
   return <details className="card account-payments">
-    <summary><span><Icon name="spark" size={18} />Sinov to‘lovlari</span><span className="muted">{showCards ? 'Sandbox' : 'Admin'}</span><Icon name="chevron" size={16} /></summary>
+    <summary><span><Icon name="spark" size={18} />To‘lovlar</span><span className="muted">{showCards ? 'Payme' : 'Admin'}</span><Icon name="chevron" size={16} /></summary>
     {identity.show_payments && stars}
     {showCards && cards}
     {showInvoices && invoices}

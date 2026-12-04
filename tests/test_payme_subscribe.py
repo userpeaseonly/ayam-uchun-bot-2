@@ -16,25 +16,29 @@ from services.web_app import create_web_app
 
 TOKEN = 'fixture_card_token_' + 'x' * 64
 MERCHANT = 'a' * 24
+REAL_RPC = payme.rpc
 
 
 class Sandbox:
     def __init__(self):
         self.receipts = {}
         self.calls = []
+        self.routes = []
         self.verified = True
         self.pay_lost = False
         self.create_lost = False
         self.cancel_queued = False
         self.bad_receipt = None
 
-    async def __call__(self, method, params):
+    async def __call__(self, method, params, *, env=None):
+        env = env or payme.environment()
+        self.routes.append((env, method))
         self.calls.append(method)
         await asyncio.sleep(0)  # Exercise concurrent requests and durable claims.
         if method == 'cards.check':
             return {'card': {'token': params['token'], 'verify': self.verified}}
         if method == 'receipts.create':
-            receipt = {'_id': uuid.uuid4().hex[:24], 'merchant': {'_id': MERCHANT}, 'amount': params['amount'],
+            receipt = {'_id': uuid.uuid4().hex[:24], 'merchant': {'_id': payme.credentials(env)[0]}, '_environment': env, 'amount': params['amount'],
                        'description': params['description'], 'currency': 860, 'state': 0, 'pay_time': 0,
                        'account': [{'name': 'transaction', 'value': '123'}], 'card': None}
             self.receipts[receipt['_id']] = receipt
@@ -42,7 +46,7 @@ class Sandbox:
                 raise payme.ProviderError()
             return {'receipt': copy.deepcopy(receipt)}
         if method == 'receipts.get_all':
-            return copy.deepcopy(list(self.receipts.values()))
+            return copy.deepcopy([receipt for receipt in self.receipts.values() if receipt['_environment'] == env])
         receipt = self.receipts[params['id']]
         if method == 'receipts.pay':
             assert receipt['state'] == 0
@@ -61,7 +65,8 @@ class Sandbox:
 async def sandbox(tmp_path, monkeypatch):
     for key, value in dict(DB_PATH=str(tmp_path / 'subscribe.sqlite3'), BOT_TOKEN='123456:fixture-only', ADMIN_IDS=[111],
             BROWSER_APP_URL='https://web.example', MINI_APP_URL='https://mini.example', PAYMENT_SUPPORT_USERNAME='ExampleSupport',
-            PAYME_SUBSCRIBE_TEST_ENABLED=True, PAYME_SUBSCRIBE_TEST_MERCHANT_ID=MERCHANT,
+            PAYME_SUBSCRIBE_ENVIRONMENT='test', PAYME_SUBSCRIBE_LIVE_ENABLED=False,
+            PAYME_SUBSCRIBE_MERCHANT_ID='', PAYME_SUBSCRIBE_KEY='', PAYME_SUBSCRIBE_TEST_ENABLED=True, PAYME_SUBSCRIBE_TEST_MERCHANT_ID=MERCHANT,
             PAYME_SUBSCRIBE_TEST_KEY='server-test-key', WEB_TEST_PAYMENTS_ENABLED=False).items():
         monkeypatch.setattr(config, key, value)
     await init_db()
@@ -71,12 +76,151 @@ async def sandbox(tmp_path, monkeypatch):
 
 
 async def create(key=None, user=111):
-    return await payme.create_order(user, key or uuid.uuid4().hex, payme.TERMS_VERSION, True)
+    return await payme.create_order(user, key or uuid.uuid4().hex, payme.settings(user)['terms_version'], True)
 
 
 async def release_lease(order_id):
     async with get_db_connection() as db:
         await db.execute('UPDATE payme_subscribe_orders SET lease_until=0,next_check=0 WHERE id=?', (order_id,))
+        await db.commit()
+
+
+def live_mode(monkeypatch):
+    monkeypatch.setattr(config, 'PAYME_SUBSCRIBE_ENVIRONMENT', 'live')
+    monkeypatch.setattr(config, 'PAYME_SUBSCRIBE_LIVE_ENABLED', True)
+    # Same merchant deliberately exercises environment isolation independently
+    # of merchant ID differences between real terminals.
+    monkeypatch.setattr(config, 'PAYME_SUBSCRIBE_MERCHANT_ID', MERCHANT)
+    monkeypatch.setattr(config, 'PAYME_SUBSCRIBE_KEY', 'server-live-key')
+
+
+@pytest.mark.asyncio
+async def test_live_requires_own_enable_flag_credentials_and_real_money_consent(sandbox, monkeypatch):
+    monkeypatch.setattr(config, 'PAYME_SUBSCRIBE_ENVIRONMENT', 'live')
+    assert not payme.available(111)
+    with pytest.raises(PlatformError):
+        await create()
+    live_mode(monkeypatch)
+    for key, value in [('PAYME_SUBSCRIBE_LIVE_ENABLED', False), ('PAYME_SUBSCRIBE_KEY', ''),
+                       ('PAYME_SUBSCRIBE_MERCHANT_ID', '')]:
+        with monkeypatch.context() as patch:
+            patch.setattr(config, key, value)
+            assert not payme.available(111)  # Never falls back to configured test keys.
+    with pytest.raises(PlatformError):
+        await payme.create_order(111, uuid.uuid4().hex, payme.TERMS_VERSION, True)
+    settings = payme.settings(111)
+    assert settings['environment'] == 'live' and settings['endpoint'] == payme.ENDPOINTS['live']
+    assert settings['terms_version'] == payme.LIVE_TERMS_VERSION
+    assert 'haqiqiy to‘lov' in settings['terms_text'] and '1 000 so‘m yechiladi' in settings['terms_text']
+    monkeypatch.setattr(config, 'PAYME_SUBSCRIBE_TEST_ENABLED', False)
+    order = await create()
+    assert order['environment'] == 'live' and order['can_pay']
+    assert (await payme.owned_order(order['id'], 111))['terms_version'] == payme.LIVE_TERMS_VERSION
+    assert 'server-live-key' not in json.dumps(await payme.history(111))
+    monkeypatch.setattr(config, 'PAYME_SUBSCRIBE_ENVIRONMENT', 'production-typo')
+    assert not payme.available(111)
+    with pytest.raises(PlatformError):
+        await create()
+
+
+@pytest.mark.asyncio
+async def test_mode_switch_isolates_orders_request_keys_tokens_and_refunds(sandbox, monkeypatch):
+    request_key = uuid.uuid4().hex
+    test_order = await create(request_key)
+    await payme.pay(111, test_order['id'], TOKEN)
+    live_mode(monkeypatch)
+    live_order = await create(request_key)
+    assert live_order['id'] != test_order['id']
+    before = len(sandbox.calls)
+    with pytest.raises(PlatformError, match='muhiti'):
+        await payme.pay(111, test_order['id'], TOKEN)
+    assert len(sandbox.calls) == before
+    # Tokens/receipt identities are scoped by environment; concurrent live
+    # requests still claim only one actual debit.
+    await asyncio.gather(*(payme.pay(111, live_order['id'], TOKEN) for _ in range(8)))
+    assert sandbox.routes.count(('live', 'receipts.pay')) == 1
+    assert (await payme.cancel(111, test_order['id']))['status'] == 'refunded'
+    assert sandbox.routes[-1] == ('test', 'receipts.cancel')
+    monkeypatch.setattr(config, 'PAYME_SUBSCRIBE_LIVE_ENABLED', False)
+    assert (await payme.cancel(111, live_order['id']))['status'] == 'refunded'
+    assert sandbox.routes[-1] == ('live', 'receipts.cancel')
+    assert {order['environment'] for order in (await payme.history(111))['orders']} == {'test', 'live'}
+
+
+@pytest.mark.asyncio
+async def test_unknown_live_debit_recovers_in_live_after_switching_back_to_test(sandbox, monkeypatch):
+    live_mode(monkeypatch)
+    order = await create()
+    sandbox.pay_lost = True
+    assert (await payme.pay(111, order['id'], TOKEN))['status'] == 'pending'
+    monkeypatch.setattr(config, 'PAYME_SUBSCRIBE_ENVIRONMENT', 'test')
+    await release_lease(order['id'])
+    await payme.reconcile(order['id'])
+    assert sandbox.routes[-1] == ('live', 'receipts.get')
+    assert (await payme.owned_order(order['id'], 111))['status'] == 'paid'
+    assert sandbox.routes.count(('live', 'receipts.pay')) == 1
+
+
+@pytest.mark.asyncio
+async def test_real_transport_uses_only_the_selected_environment_key_and_endpoint(sandbox, monkeypatch):
+    live_mode(monkeypatch)
+    calls = []
+
+    class Response:
+        status = 200
+
+        def __init__(self, request_id):
+            self.content = self
+            self.request_id = request_id
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def iter_chunked(self, size):
+            yield json.dumps({'id': self.request_id, 'result': {'receipt': {}}}).encode()
+
+    class Session:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        def post(self, url, **kwargs):
+            calls.append((url, kwargs['headers']['X-Auth'], kwargs['allow_redirects']))
+            return Response(kwargs['json']['id'])
+
+    monkeypatch.setattr(payme.aiohttp, 'ClientSession', Session)
+    await REAL_RPC('receipts.get', {'id': 'b' * 24})
+    await REAL_RPC('receipts.get', {'id': 'b' * 24}, env='test')
+    assert calls == [(payme.ENDPOINTS['live'], MERCHANT + ':server-live-key', False),
+                     (payme.ENDPOINTS['test'], MERCHANT + ':server-test-key', False)]
+
+
+@pytest.mark.asyncio
+async def test_v13_migration_preserves_existing_sandbox_receipts_and_claims(sandbox, monkeypatch, tmp_path):
+    from scripts.database import migrations
+    monkeypatch.setattr(config, 'DB_PATH', str(tmp_path / 'v12.sqlite3'))
+    with monkeypatch.context() as patch:
+        patch.setattr(migrations, 'MIGRATIONS', migrations.MIGRATIONS[:12])
+        await init_db()
+        order = await create()
+        await payme.pay(111, order['id'], TOKEN)
+        previous = await payme.owned_order(order['id'], 111)
+    await init_db()
+    assert await payme.owned_order(order['id'], 111) == previous
+    live_mode(monkeypatch)
+    new = await create(previous['request_key'])
+    assert new['id'] != previous['id']
+    # Even identical provider IDs in the two environments cannot collide.
+    async with get_db_connection() as db:
+        await db.execute('UPDATE payme_subscribe_orders SET receipt_id=? WHERE id=?', (previous['receipt_id'], new['id']))
         await db.commit()
 
 
@@ -199,6 +343,91 @@ async def test_lost_create_response_finds_exact_order_even_when_cashdesk_ignores
     recovered = await payme.owned_order(order['id'], 111)
     assert recovered['status'] == 'ready' and recovered['receipt_id'] != other['_id']
     assert sandbox.calls.count('receipts.create') == 1
+
+
+@pytest.mark.asyncio
+async def test_create_permission_error_is_visible_and_does_not_replay_creation(sandbox, monkeypatch, caplog):
+    async def denied(method, params, *, env=None):
+        sandbox.calls.append(method)
+        raise payme.ProviderError(-32504)
+
+    monkeypatch.setattr(payme, 'rpc', denied)
+    order = await create()
+    assert order['issue'] == payme.ACCESS_DENIED and not order['can_pay']
+    stored = await payme.owned_order(order['id'], 111)
+    assert stored['next_check'] >= payme.now_ms() + 59_000
+    assert not stored['pay_attempted'] and stored['receipt_id'] is None
+    assert (await create())['id'] == order['id']
+    await release_lease(order['id'])
+    await payme.reconcile(order['id'])
+    assert (await payme.history(111))['orders'][0]['issue'] == payme.ACCESS_DENIED
+    assert sandbox.calls == ['receipts.create', 'receipts.get_all']
+    assert '-32504' in caplog.text and 'server-test-key' not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_permission_error_during_unknown_receipt_recovery_can_recover_without_recreating(sandbox, monkeypatch):
+    sandbox.create_lost = True
+    order = await create()
+
+    async def denied(method, params, *, env=None):
+        raise payme.ProviderError(-32504)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(payme, 'rpc', denied)
+        await payme.reconcile(order['id'])
+        stored = await payme.owned_order(order['id'], 111)
+        assert stored['status'] == 'creating' and stored['issue'] == payme.ACCESS_DENIED
+        assert not stored['pay_attempted'] and stored['receipt_id'] is None
+    await release_lease(order['id'])
+    await payme.reconcile(order['id'])
+    recovered = payme.public_order(await payme.owned_order(order['id'], 111))
+    assert recovered['status'] == 'ready' and recovered['issue'] is None and recovered['can_pay']
+    assert sandbox.calls.count('receipts.create') == 1
+
+
+@pytest.mark.asyncio
+async def test_permission_failure_after_unknown_debit_never_enables_another_charge(sandbox, monkeypatch):
+    order = await create()
+    sandbox.pay_lost = True
+    await payme.pay(111, order['id'], TOKEN)
+
+    async def denied(method, params, *, env=None):
+        raise payme.ProviderError(-32504)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(payme, 'rpc', denied)
+        await payme.reconcile(order['id'])
+        blocked = await payme.pay(111, order['id'], TOKEN)
+        assert blocked['issue'] == payme.ACCESS_DENIED and not blocked['can_pay']
+        assert blocked['status'] == 'pending'
+        assert (await create())['id'] == order['id']
+    await release_lease(order['id'])
+    await payme.reconcile(order['id'])
+    stored = await payme.owned_order(order['id'], 111)
+    assert stored['status'] == 'paid' and stored['issue'] is None and stored['pay_attempted'] == 1
+    assert sandbox.calls.count('receipts.pay') == 1
+
+
+@pytest.mark.asyncio
+async def test_card_check_permission_denial_blocks_payment_until_receipt_recovery(sandbox, monkeypatch):
+    order = await create()
+
+    async def denied(method, params, *, env=None):
+        raise payme.ProviderError(-32504)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(payme, 'rpc', denied)
+        for _ in range(2):
+            with pytest.raises(PlatformError, match='-32504') as error:
+                await payme.pay(111, order['id'], TOKEN)
+            assert error.value.status == 503
+        stored = await payme.owned_order(order['id'], 111)
+        assert not stored['pay_attempted'] and not payme.public_order(stored)['can_pay']
+    await release_lease(order['id'])
+    await payme.reconcile(order['id'])
+    assert (await payme.pay(111, order['id'], TOKEN))['status'] == 'paid'
+    assert sandbox.calls.count('receipts.pay') == 1
 
 
 @pytest.mark.asyncio

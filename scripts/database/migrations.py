@@ -245,6 +245,30 @@ MIGRATIONS = [
         "CREATE INDEX idx_subscribe_owner ON payme_subscribe_orders(user_id,bot_id,created_at)",
         "CREATE INDEX idx_subscribe_pending ON payme_subscribe_orders(next_check,lease_until)",
     ],
+    [
+        # Preserve sandbox rows, but isolate receipt IDs, tokens and request keys
+        # even when a provider uses the same identifiers in test and live.
+        "ALTER TABLE payme_subscribe_orders RENAME TO payme_subscribe_orders_old",
+        """CREATE TABLE payme_subscribe_orders (
+            id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, bot_id INTEGER NOT NULL,
+            merchant TEXT NOT NULL, environment TEXT NOT NULL DEFAULT 'test' CHECK(environment IN ('test','live')),
+            request_key TEXT NOT NULL, purpose TEXT NOT NULL DEFAULT 'integration_test' CHECK(purpose='integration_test'),
+            amount INTEGER NOT NULL CHECK(amount=100000),
+            status TEXT NOT NULL CHECK(status IN ('creating','ready','pending','paid','cancelling','cancelled','refunded','review')),
+            terms_version TEXT NOT NULL, accepted_at INTEGER NOT NULL,
+            created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+            receipt_id TEXT, receipt_state INTEGER, pay_time INTEGER NOT NULL DEFAULT 0,
+            pay_attempted INTEGER NOT NULL DEFAULT 0, token_hash TEXT,
+            cancel_requested INTEGER NOT NULL DEFAULT 0, lease_until INTEGER NOT NULL DEFAULT 0,
+            next_check INTEGER NOT NULL DEFAULT 0, issue TEXT,
+            UNIQUE(user_id,bot_id,merchant,environment,request_key),
+            UNIQUE(bot_id,merchant,environment,token_hash), UNIQUE(environment,receipt_id)
+        )""",
+        "INSERT INTO payme_subscribe_orders SELECT * FROM payme_subscribe_orders_old",
+        "DROP TABLE payme_subscribe_orders_old",
+        "CREATE INDEX idx_subscribe_owner ON payme_subscribe_orders(user_id,bot_id,created_at)",
+        "CREATE INDEX idx_subscribe_pending ON payme_subscribe_orders(next_check,lease_until)",
+    ],
 ]
 
 

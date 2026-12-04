@@ -374,7 +374,7 @@ price is future business metadata, not a Stars conversion or checkout price.
 
 Paid assessment access is currently deferred. Leave `STARS_TEST_PAYMENTS_ENABLED=false`
 and `WEB_TEST_PAYMENTS_ENABLED=false` for the older invoice pilots. The separate
-Payme Subscribe sandbox below is opt-in and grants no assessment access.
+Payme Subscribe integration check below is opt-in and grants no assessment access.
 No merchant credentials are needed to run tests or use the assessments. Unused payment panels stay hidden while disabled.
 Existing payment history remains available for support and refunds.
 
@@ -429,105 +429,112 @@ Deploy using the existing CI image and digest command after the usual backup.
 No new external service or dependency is required. Automated tests use fake Bot
 API responses; native checkout must still be verified in Telegram's test client.
 
-### Payme card checkout (Subscribe API sandbox)
+### Payme card checkout (Subscribe API: test and production)
 
-The test panel is available in **Profil → Sinov to‘lovlari → Karta bilan sinov**
-inside the Telegram Mini App for every signed-in user. It also works in the
-standalone browser. It uses card details and an SMS code without opening the
-Payme phone app. This is a **one-time 1,000 UZS sandbox
-pilot**. No real money, saved cards, auto-renewals, paid test access or wallet
-balance. Click is not required. The older invoice adapters/history remain for
-compatibility; leave their flags disabled.
+The payment panel is available in **Profil → To‘lovlar → Karta bilan to‘lov**
+inside the Telegram Mini App for signed-in users and in the standalone browser.
+It uses card details and an SMS code without opening the Payme phone app. This
+is a one-time **1,000 UZS integration check**. No saved cards, auto-renewals,
+paid test access or wallet balance are created. Click is not required.
 
 Use a Payme **Subscribe API virtual terminal**, not a BotFather provider token
-or the Merchant API test site. Put its test credentials in the private `.env`
-(development) or `.env.runtime` (server), never in Git or frontend variables:
+or Merchant API key. Keep credentials in `.env` (development) or `.env.runtime`
+(server), never in Git or frontend variables. The endpoint is selected from a
+fixed allowlist and cannot be supplied by a payer.
+
+For a real 1,000 UZS charge with production keys:
 
 ```dotenv
-# Optional: only needed for separate browser login, not Mini App testing.
-BROWSER_APP_URL=https://app.basirat.uz
+PAYME_SUBSCRIBE_ENVIRONMENT=live
+PAYME_SUBSCRIBE_LIVE_ENABLED=true
+PAYME_SUBSCRIBE_MERCHANT_ID=your_live_subscribe_cash_desk_id
+PAYME_SUBSCRIBE_KEY=your_live_subscribe_key
+PAYME_SUBSCRIBE_TEST_ENABLED=false
 PAYMENT_SUPPORT_USERNAME=your_actual_support_username
-PAYME_SUBSCRIBE_TEST_ENABLED=true
-PAYME_SUBSCRIBE_TEST_MERCHANT_ID=your_subscribe_test_cash_desk_id
-PAYME_SUBSCRIBE_TEST_KEY=your_subscribe_test_key
-# ADMIN_IDS does not restrict access to this Subscribe sandbox.
 WEB_TEST_PAYMENTS_ENABLED=false
 STARS_TEST_PAYMENTS_ENABLED=false
 ```
 
-The Subscribe endpoint is fixed to `https://checkout.test.paycom.uz/api` in both
-client/server code. Changing other payment flags or Merchant API live credentials
-cannot turn this integration into a real-money checkout. Keep normal bot polling
-on its existing Telegram environment.
+Production uses `https://checkout.paycom.uz/api` for both browser card calls and
+server receipt calls. The UI explicitly says **kartadan haqiqiy pul yechiladi**
+and requests consent to a real 1,000 UZS debit. Use a real card with the owner's
+permission and its actual SMS verification code; sandbox cards and `666666`
+are not production credentials. Confirm that Payme has activated the production
+Subscribe terminal and configured its fiscalization/service details for this
+charge. Production keys alone do not resolve missing API permissions or CORS.
+The successful state is **To‘lov tasdiqlandi**; **To‘lovni qaytarish** requests a
+refund. Queued state 21 is not a completed refund: confirmation requires state
+50. No live charge is made by the automated tests or deployment scripts.
 
-Rebuild/recreate the running service after changing code/environment (locally:
-`docker compose -f compose.dev.yaml up -d --build bot`), then reopen the Mini App
-from the bot. Choose **Profil → Sinov to‘lovlari → Karta bilan sinov**.
-Students and teachers use their existing Telegram identity; no admin role or
-separate browser login is required. For optional
-standalone testing, open `https://app.basirat.uz/?login=browser` directly in
-Chrome/Safari, approve the matching Telegram login request and return to that
-same browser tab. Accept the sandbox
-conditions, enter a [published Payme test card](https://developer.help.paycom.uz/protokol-subscribe-api/)
-(for example `8600 4954 7331 6478`, expiry `03/99`), request the SMS and use test
-code `666666`. Never enter a real card in the sandbox. Wrong code `000000` must
-fail. Check **Sinov to‘lovi tasdiqlandi**, then **Sinov to‘lovini qaytarish**.
-`cancelling`/Payme state 21 means queued; **Qaytarilgan** requires confirmed
-receipt state 50. Reopen/restart while pending to verify durable recovery.
+To use the sandbox again:
 
-Card number/expiry and SMS go **from the browser directly to Payme**, with public
-merchant ID only. Their inputs have no `name`, and the forms have no `action`.
-The secret stays on the server. Payme branding, offer link and cardholder consent
-are included. `cards.create` uses `save:false`; the verified token is transient
-memory and is never persisted. Basirat's API accepts a token only, not card data
-or SMS. Do not add request-body logging, session replay or analytics to this form.
+```dotenv
+PAYME_SUBSCRIBE_ENVIRONMENT=test
+PAYME_SUBSCRIBE_TEST_ENABLED=true
+PAYME_SUBSCRIBE_TEST_MERCHANT_ID=your_subscribe_test_cash_desk_id
+PAYME_SUBSCRIBE_TEST_KEY=your_subscribe_test_key
+PAYME_SUBSCRIBE_LIVE_ENABLED=false
+```
 
-**Browser prerequisite:** Payme must allow cross-origin requests from the site's
-origin for `POST`, `Content-Type` and `X-Auth` (including OPTIONS preflight).
-During verification on 2026-12-03 the provided sandbox API accepted server
-requests but returned no CORS permission headers. Ask Payme to enable/support
-direct frontend Subscribe requests for `https://app.basirat.uz` and the local
-test origin. Until that is resolved, the form reports a connection error and
-does not send card details through Basirat as a workaround. Backend sandbox
-success does not prove a browser checkout works end to end.
+Sandbox uses `https://checkout.test.paycom.uz/api`. Use only a
+[published Payme test card](https://developer.help.paycom.uz/protokol-subscribe-api/),
+e.g. `8600 4954 7331 6478`, expiry `03/99`, SMS code `666666`.
+A live enable flag without environment `live` cannot switch the endpoint;
+live mode never falls back to sandbox keys or the older `PAYME_KEY` variables.
+Keep normal Telegram polling on its existing environment.
 
-Migration 12 stores sandbox order IDs, consent version/timestamp, fixed amount,
-Payme receipt ID/state and a one-way token fingerprint (for replay protection).
-Every receipt is checked against merchant, amount/currency, receipt ID and an
-opaque order reference in `description`; the sample cash desk strips unknown
-`account.order_id` fields. No raw provider response is saved or returned: Payme
-can include unmasked card data in `receipts.get`/`get_all`.
+Deploy the updated image and recreate the service after changing environment.
+Locally: `docker compose -f compose.dev.yaml up -d --build bot`. On Hetzner use
+the existing image digest deployment script, which backs up the database before
+replacement. Reopen the Mini App and choose **Profil → To‘lovlar**. No separate
+browser login or admin role is required. Optional standalone login is at
+`https://app.basirat.uz/?login=browser`.
 
-Creation and each debit are claimed durably before network calls. Retries with
-the same request ID are idempotent; only one unresolved order per payer is
-allowed. An ambiguous debit is never replayed, even if the current receipt is
-still state 0. Recovery reads the existing receipt after restart. An ambiguous
-creation searches a bounded creation-time window for its exact reference;
-multiple/no conclusive matches require support rather than another charge.
-Pending checks and cancellation recovery continue while new payments are
-disabled, as long as the same sandbox credentials remain configured. Back up
-the database with existing procedures; do not remove unresolved orders or
-change cash desk credentials mid-checkout.
+**If receipt preparation fails:** Payme `-32504` is a permission error, not a
+card/SMS error. Confirm that the ID/key pair identifies the correct environment's
+Subscribe virtual terminal. Ask Payme to check `receipts.create`,
+`receipts.get_all`, `receipts.get`, `cards.check`, `receipts.pay` and
+`receipts.cancel`. Do not send private keys in chat. Permission failures are
+shown explicitly; recovery retries once per minute. Never delete unresolved
+orders to force another attempt. Recovered unexpired receipts reopen card entry;
+expired or ambiguous orders require cancellation/review first.
 
-The shared `/api/payme-subscribe` history and `/create`, `/pay`, `/refresh`,
-`/cancel` endpoints accept authenticated browser and Telegram sessions for all
-users. Creation/debit require the global enable flag, valid sandbox credentials,
-support contact and current consent. Each user can only see, pay, refresh or
-cancel their own orders. Existing owners can read history or cancel/refund after
-disabling new orders.
-No generic Payme API proxy is exposed.
-The worker starts with normal bot startup. Automated tests use a fake provider;
-a separate real sandbox smoke check has verified create, SMS, wrong OTP,
-verification, payment state 4, idempotent retry, queued cancellation (21) and
-completed refund (50). The browser test confirmed direct card tokenization
-currently fails while the provider does not return CORS permission headers.
+Card number/expiry and SMS go directly from the browser to Payme with only the
+public merchant ID. Inputs have no `name`; forms have no `action`. The private
+key stays on the server. `cards.create` uses `save:false`; tokens stay in memory
+and are never stored. No generic card-data proxy is provided. Do not add
+request-body logging, session replay or analytics to the payment form.
 
-Going live later requires a separate reviewed implementation, Payme approval,
-correct fiscal/service details and explicit access/refund rules. Purchases of
-digital test services **inside Telegram** remain subject to Telegram Stars.
-Opening the sandbox to all signed-in users does not enable real-money purchases
-or establish approval for live digital sales inside Telegram. Use published test
-cards only; no payment grants assessment access in this pilot.
+**Browser prerequisite:** Payme must support cross-origin `POST` requests from
+`https://app.basirat.uz` with `Content-Type` and `X-Auth`, including OPTIONS
+preflight, on the selected API endpoint. The sandbox returned no CORS permission
+headers in an earlier check; production browser access must be verified
+separately. A successful backend request does not prove browser checkout works.
+On 2026-12-04 the production endpoint's OPTIONS preflight for
+`https://app.basirat.uz` returned origin `*`, methods `POST, GET` and allowed
+headers `Content-Type, X-Auth`. This verifies preflight support, not a successful
+authenticated live card charge.
+
+Migration 13 preserves sandbox history and separates test/live request keys,
+receipt IDs and token fingerprints. Each order permanently retains its original
+environment and merchant. Switching modes cannot submit a sandbox order to the
+production API. History labels each environment. Old orders can be reconciled
+or refunded only with that environment's original credentials; retain those
+credentials until unresolved orders are settled. Recovery continues when new
+payments are disabled. Back up the database before migration; older images
+cannot run against the newer schema without restoring a compatible backup.
+
+Creation and debit are durably claimed before requests. Unknown creation or debit
+outcomes are reconciled by exact receipt binding; they are never replayed.
+Receipt ID, merchant, amount/currency and opaque description must match before
+state 4 is accepted as paid. Provider responses may include unmasked card data
+and are never stored, logged or returned. Test and production use distinct
+consent versions; changing modes clears the open form and in-memory token.
+Only owners can read, refresh, pay or cancel their orders.
+
+This integration check does not implement paid assessment access. Sales of
+digital tests inside Telegram remain subject to
+[Telegram's Stars rules](https://core.telegram.org/bots/payments-stars).
 
 ### Older standalone browser invoice pilots: Click and Payme Merchant API
 

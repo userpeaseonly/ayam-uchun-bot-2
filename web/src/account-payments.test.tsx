@@ -14,17 +14,18 @@ function render(identity: Identity) {
 it('shows the Payme sandbox panel in the Telegram admin profile', () => {
   vi.stubGlobal('window', { Telegram: { WebApp: { initData: 'signed-fixture-data' } } });
   const html = render(admin);
-  expect(html).toContain('Sinov to‘lovlari');
-  expect(html).toContain('Karta bilan sinov');
-  expect(html).toContain('PAYME · SANDBOX');
+  expect(html).toContain('To‘lovlar');
+  expect(html).toContain('Karta bilan to‘lov');
+  expect(html).toContain('PAYME');
+  expect(html).not.toContain('haqiqiy pul yechilmaydi');
   expect(html).not.toContain('Legacy invoices');
 });
 
 it('shows the same card checkout to Telegram students without browser login or admin labels', () => {
   vi.stubGlobal('window', { Telegram: { WebApp: { initData: 'signed-student-fixture' } } });
   const html = render({ ...admin, is_admin: false });
-  expect(html).toContain('Karta bilan sinov');
-  expect(html).toContain('Sinov to‘lovlari');
+  expect(html).toContain('Karta bilan to‘lov');
+  expect(html).toContain('To‘lovlar');
   expect(html).not.toContain('Admin');
   expect(html).not.toContain('Legacy invoices');
   expect(render({ ...admin, is_admin: false, show_card_payments: false })).toBe('');
@@ -33,6 +34,6 @@ it('shows the same card checkout to Telegram students without browser login or a
 it('preserves standalone history and keeps disabled unused panels hidden', () => {
   expect(render({ ...admin, show_card_payments: false })).toBe('');
   const html = render({ ...admin, is_admin: false, session_audience: 'browser', show_web_payments: true });
-  expect(html).toContain('Karta bilan sinov');
+  expect(html).toContain('Karta bilan to‘lov');
   expect(html).toContain('Legacy invoices');
 });
