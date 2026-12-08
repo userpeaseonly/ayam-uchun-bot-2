@@ -75,7 +75,7 @@ async def retry_import(import_id, owner_id):
         await db.commit()
 
 
-async def save_import(import_id, owner_id, document, revision, visibility=None, subject=None, duration_minutes=UNSET):
+async def save_import(import_id, owner_id, document, revision, visibility=None, subject=None, duration_minutes=UNSET, price_uzs=UNSET):
     parsed = TestDocument.model_validate(document)
     # A teacher's valid saved answer/rubric is the review action. Do not trust a
     # client checkbox, and never approve incomplete content or AI imports here.
@@ -95,8 +95,10 @@ async def save_import(import_id, owner_id, document, revision, visibility=None, 
                                                   subject if subject is not None else record["subject"])
         from services.timer_service import validate_duration
         duration = validate_duration(record["duration_minutes"] if duration_minutes is UNSET else duration_minutes)
-        await db.execute("UPDATE imports SET title = ?, document_json = ?, visibility = ?, subject = ?, duration_minutes = ?, revision = revision + 1 WHERE id = ?",
-                         (parsed.title, parsed.model_dump_json(), visibility, subject, duration, import_id))
+        from services.access_policy import validate_price
+        price = validate_price(record['price_uzs'] if price_uzs is UNSET else price_uzs)
+        await db.execute("UPDATE imports SET title = ?, document_json = ?, visibility = ?, subject = ?, duration_minutes = ?, price_uzs = ?, revision = revision + 1 WHERE id = ?",
+                         (parsed.title, parsed.model_dump_json(), visibility, subject, duration, price, import_id))
         await db.commit()
     return revision + 1
 
@@ -130,7 +132,7 @@ async def publish_import(import_id, owner_id, revision):
         cursor = await db.execute("INSERT INTO test_templates(owner_id, title, document_json, source_import_id) VALUES (?, ?, ?, ?)",
                                   (owner_id, document.title, serialized, import_id))
         template = {"id": cursor.lastrowid, "document_json": serialized, "source_import_id": import_id}
-        test_id = await create_session(db, owner_id, template, name, current["visibility"], current["subject"], current["duration_minutes"])
+        test_id = await create_session(db, owner_id, template, name, current["visibility"], current["subject"], current["duration_minutes"], current["price_uzs"])
         await db.execute("UPDATE imports SET status = 'published', published_test_id = ?, document_json = ? WHERE id = ?", (test_id, document.model_dump_json(), import_id))
         await db.commit()
     return test_id

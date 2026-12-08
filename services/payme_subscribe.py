@@ -1,4 +1,4 @@
-"""One-time Payme Subscribe integration check. Never stores card details or tokens.
+"""One-time Payme Subscribe payments for test access and integration checks. Never stores card details or tokens.
 
 Every debit is claimed durably before sending it and is sent at most once.
 Unknown outcomes are reconciled by receipt ID, never by replaying receipts.pay.
@@ -155,7 +155,8 @@ def public_order(order):
             'can_pay': status == 'ready' and not order['pay_attempted'] and not order['cancel_requested']
                        and order['issue'] != ACCESS_DENIED
                        and can_handle(order) and order['environment'] == environment() and available(order['user_id']),
-            'can_cancel': order['status'] in ('ready', 'pending', 'paid', 'creating') and not order['cancel_requested']
+            'purpose': order['purpose'], 'test_id': order.get('test_id'),
+            'can_cancel': (order['purpose'] == 'integration_test' or not order['pay_attempted']) and order['status'] in ('ready', 'pending', 'paid', 'creating') and not order['cancel_requested']
                           and can_handle(order)}
 
 
@@ -177,44 +178,65 @@ async def visible(user_id):
         return bool(await one(db, 'SELECT id FROM payme_subscribe_orders WHERE user_id=? AND bot_id=? LIMIT 1', (user_id, scope()[0])))
 
 
-async def history(user_id):
+async def history(user_id, test=None):
     async with get_db_connection() as db:
-        orders = await rows(db, 'SELECT * FROM payme_subscribe_orders WHERE user_id=? AND bot_id=? ORDER BY created_at DESC LIMIT 30',
-                            (user_id, scope()[0]))
-    return {'settings': settings(user_id), 'orders': [public_order(order) for order in orders]}
+        orders = await rows(db, '''SELECT * FROM payme_subscribe_orders WHERE user_id=? AND bot_id=?
+            AND (test_id=? OR (? IS NULL AND purpose='integration_test')) ORDER BY created_at DESC LIMIT 30''',
+                            (user_id, scope()[0], test['id'] if test else None, test['id'] if test else None))
+    return {'settings': purchase_settings(user_id, test) if test else settings(user_id), 'orders': [public_order(order) for order in orders]}
 
 
-async def create_order(user_id, request_key, terms_version, accepted):
+def purchase_settings(user_id, test):
+    result = settings(user_id)
+    price = test['price_uzs']
+    result.update(amount_uzs=price, terms_version=f"test-purchase-v1:{test['id']}:{price}:{environment()}",
+                  terms_text=f"Ushbu testga kirish uchun bir martalik {price:,} so‘m. Karta egasining ruxsati zarur. "
+                  "Karta saqlanmaydi, avtomatik to‘lov yoqilmaydi. To‘lov bo‘yicha yordamga murojaat qiling.")
+    return result
+
+
+async def create_order(user_id, request_key, terms_version, accepted, test_id=None):
     require_enabled(user_id)
     if not isinstance(request_key, str) or not re.fullmatch(r'[a-f0-9]{32}', request_key):
         raise PlatformError('So‘rov raqami noto‘g‘ri.')
     env = environment()
-    version = settings(user_id)['terms_version']
-    if accepted is not True or terms_version != version:
-        raise PlatformError('Joriy sinov shartlarini tasdiqlang.')
     merchant, _ = credentials()
     current = now_ms()
     async with get_db_connection() as db:
         await db.execute('BEGIN IMMEDIATE')
+        test = await one(db, 'SELECT * FROM tests WHERE id=?', (test_id,)) if test_id is not None else None
+        if test_id is not None:
+            from services.access_policy import decision
+            if not test or not test['document_json'] or test['status'] != 'active':
+                raise PlatformError('Test hozir javob qabul qilmayapti.', 409)
+            if (await decision(db, test, user_id))['allowed']:
+                raise PlatformError('Bu test siz uchun allaqachon ochiq.', 409)
+        version = (purchase_settings(user_id, test) if test else settings(user_id))['terms_version']
+        if accepted is not True or terms_version != version:
+            raise PlatformError('Test narxi yoki to‘lov shartlari o‘zgargan. Sahifani yangilang.', 409)
+        amount = test['price_uzs'] * 100 if test else AMOUNT
+        purpose = 'test_purchase' if test else 'integration_test'
         order = await one(db, '''SELECT * FROM payme_subscribe_orders WHERE user_id=? AND bot_id=?
             AND merchant=? AND environment=? AND request_key=?''', (user_id, scope()[0], merchant, env, request_key))
+        if order and (order['test_id'] != test_id or order['purpose'] != purpose):
+            raise PlatformError('So‘rov boshqa to‘lov uchun ishlatilgan.', 409)
         if not order:
             # One unresolved checkout per payer; includes unknown/crashed attempts.
             order = await one(db, '''SELECT * FROM payme_subscribe_orders WHERE user_id=? AND bot_id=?
-                AND merchant=? AND environment=? AND status IN ('creating','ready','pending','cancelling','review') ORDER BY created_at DESC LIMIT 1''',
-                (user_id, scope()[0], merchant, env))
+                AND merchant=? AND environment=? AND (test_id=? OR (? IS NULL AND purpose='integration_test')) AND (status IN ('creating','ready','pending','cancelling','review') OR (purpose='test_purchase' AND status='paid')) ORDER BY created_at DESC LIMIT 1''',
+                (user_id, scope()[0], merchant, env, test_id, test_id))
         new = not order
         if new:
             order_id = uuid.uuid4().hex
             await db.execute('''INSERT INTO payme_subscribe_orders
-                (id,user_id,bot_id,merchant,environment,request_key,amount,status,terms_version,accepted_at,created_at,expires_at,lease_until)
-                VALUES (?,?,?,?,?,?,?,'creating',?,?,?,?,?)''',
-                (order_id, user_id, scope()[0], merchant, env, request_key, AMOUNT, version, current, current, current + TTL, current + LEASE))
+                (id,user_id,bot_id,merchant,environment,request_key,amount,status,terms_version,accepted_at,created_at,expires_at,lease_until,purpose,test_id)
+                VALUES (?,?,?,?,?,?,?,'creating',?,?,?,?,?,?,?)''',
+                (order_id, user_id, scope()[0], merchant, env, request_key, amount, version, current, current, current + TTL, current + LEASE, purpose, test_id))
             order = await one(db, 'SELECT * FROM payme_subscribe_orders WHERE id=?', (order_id,))
         await db.commit()
     if new:
         try:
-            result = await rpc('receipts.create', {'amount': AMOUNT, 'account': {'order_id': order['id']}, 'description': description(order)}, env=order['environment'])
+            result = await rpc('receipts.create', {'amount': order['amount'], 'account': {'order_id': order['id']}, 'description': description(order)}, env=order['environment'])
             await apply_receipt(order, result.get('receipt'))
         except ProviderError as error:
             # Lost create response: do not create another receipt. Recovery scans
@@ -267,7 +289,7 @@ async def pay(user_id, order_id, token):
     order = await owned_order(order_id, user_id)
     if order['environment'] != environment() or not can_handle(order):
         raise PlatformError('Bu buyurtmaning Payme muhiti yoki kassasi o‘zgargan.', 409)
-    version = settings(user_id)['terms_version']
+    version = purchase_settings(user_id, {'id': order['test_id'], 'price_uzs': order['amount'] // 100})['terms_version'] if order['purpose'] == 'test_purchase' else settings(user_id)['terms_version']
     if order['terms_version'] != version:
         raise PlatformError('Bu buyurtmaning to‘lov shartlari eskirgan.', 409)
     if order['pay_attempted'] or order['status'] != 'ready':
@@ -292,6 +314,10 @@ async def pay(user_id, order_id, token):
     try:
         async with get_db_connection() as db:
             await db.execute('BEGIN IMMEDIATE')
+            if order['purpose'] == 'test_purchase':
+                test = await one(db, 'SELECT * FROM tests WHERE id=?', (order['test_id'],))
+                if not test or test['status'] != 'active':
+                    raise PlatformError('Test yakunlangan. To‘lov olinmadi.', 409)
             cursor = await db.execute('''UPDATE payme_subscribe_orders SET pay_attempted=1,token_hash=?,status='pending',lease_until=?,issue=NULL
                 WHERE id=? AND status='ready' AND pay_attempted=0 AND cancel_requested=0 AND expires_at>? AND lease_until<=?''',
                 (token_hash, now_ms() + LEASE, order_id, now_ms(), now_ms()))
@@ -314,6 +340,8 @@ async def cancel(user_id, order_id):
     order = await owned_order(order_id, user_id)
     if not can_handle(order):
         raise PlatformError('Bu buyurtmaning Payme kassasi o‘zgargan.', 409)
+    if order['purpose'] == 'test_purchase' and order['pay_attempted']:
+        raise PlatformError('Test to‘lovi bo‘yicha yordam xizmatiga murojaat qiling.', 409)
     if order['status'] in ('cancelled', 'refunded', 'review'):
         return public_order(order)
     async with get_db_connection() as db:

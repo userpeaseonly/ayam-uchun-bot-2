@@ -1,3 +1,5 @@
+import { PricingFields, priceLabel } from './pricing';
+import { PaymeCardCheckout } from './payme-card-checkout';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, post } from './api';
 import { MarqueeText } from './marquee-text';
@@ -30,15 +32,16 @@ export function PublicationFields({ visibility, subject, duration, change }: { v
 export function ListingSettings({ test, saved }: { test: TestSummary; saved(): Promise<void> }) {
   const [visibility, setVisibility] = useState(test.visibility);
   const [subject, setSubject] = useState(test.subject);
+  const [price, setPrice] = useState(test.price_uzs);
   const [duration, setDuration] = useState(test.duration_minutes);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  useEffect(() => { if (!dirty) { setVisibility(test.visibility); setSubject(test.subject); setDuration(test.duration_minutes); } }, [test.visibility, test.subject, test.duration_minutes, dirty]);
-  return <fieldset className="editor-fields" disabled={busy}>{test.assessment_kind === 'answer_key' ? <label className="field">Ko‘rinish<select value={visibility} onChange={event => { setVisibility(event.target.value as Visibility); setDirty(true); setNotice(''); }}><option value="public">Barcha uchun ochiq</option><option value="unlisted">Faqat havola orqali</option></select></label> : <PublicationFields visibility={visibility} subject={subject} duration={duration} change={(value, topic, minutes) => { setVisibility(value); setSubject(topic); setDuration(minutes); setDirty(true); setNotice(''); }} />}{error && <Alert>{error}</Alert>}{notice && <p role="status">{notice}</p>}<button className="secondary" disabled={!dirty} onClick={async () => {
+  useEffect(() => { if (!dirty) { setVisibility(test.visibility); setSubject(test.subject); setDuration(test.duration_minutes); setPrice(test.price_uzs); } }, [test.visibility, test.subject, test.duration_minutes, test.price_uzs, dirty]);
+  return <fieldset className="editor-fields" disabled={busy}>{test.assessment_kind === 'answer_key' ? <label className="field">Ko‘rinish<select value={visibility} onChange={event => { setVisibility(event.target.value as Visibility); setDirty(true); setNotice(''); }}><option value="public">Barcha uchun ochiq</option><option value="unlisted">Faqat havola orqali</option></select></label> : <PublicationFields visibility={visibility} subject={subject} duration={duration} change={(value, topic, minutes) => { setVisibility(value); setSubject(topic); setDuration(minutes); setDirty(true); setNotice(''); }} />}<PricingFields price={price} change={value => { setPrice(value); setDirty(true); setNotice(''); }} />{error && <Alert>{error}</Alert>}{notice && <p role="status">{notice}</p>}<button className="secondary" disabled={!dirty} onClick={async () => {
     setBusy(true); setError('');
-    try { await api('/teacher/tests/' + test.id + '/listing', { method: 'POST', body: JSON.stringify({ visibility, subject, duration_minutes: duration }) }); await saved(); setDirty(false); setNotice('Sozlamalar saqlandi.'); }
+    try { await api('/teacher/tests/' + test.id + '/listing', { method: 'POST', body: JSON.stringify({ visibility, subject, duration_minutes: duration, price_uzs: price }) }); await saved(); setDirty(false); setNotice('Sozlamalar saqlandi.'); }
     catch (error) { setError(errorMessage(error)); } finally { setBusy(false); }
   }}>Sozlamalarni saqlash</button></fieldset>;
 }
@@ -161,7 +164,7 @@ export function StudentCatalog({ section, initialHandle, onFocus, renderAttempt,
     {error && <Alert>{error}<button className="quiet" onClick={() => void load()}>Qayta urinish</button></Alert>}
     {busy ? <Loading label="Testlar yuklanmoqda…" /> : !page.items.length && !error ? <section className="card"><EmptyState icon={scope === 'results' ? 'chart' : 'book'} title={scope === 'results' ? 'Hali natijalar yo‘q' : 'Test topilmadi'}>{query ? 'Boshqa nom bilan qidiring.' : scope === 'public' ? 'Testlar shu yerda ko‘rinadi.' : 'Topshirgan testlaringiz shu yerda ko‘rinadi.'}</EmptyState></section> : <div className="catalog-grid" aria-label={section === 'tests' ? 'Testlar ro‘yxati' : 'Natijalar ro‘yxati'}>{page.items.map(test => <button className="card catalog-card" key={test.id} onClick={() => { if (test.submission_id || test.draft_revision != null) void resume(test.public_id); else setSelected(test.public_id); }}>
       {scope === 'results' && <span className={'badge ' + (test.score == null ? 'status-processing' : 'status-published')}>{test.status === 'finished' ? test.score == null ? 'Javoblar tayyor' : 'Natija tayyor' : 'Ball kutilmoqda'}</span>}
-      <h2><MarqueeText text={test.title} /></h2><p className="publisher-name"><Icon name="users" size={15} />{test.publisher_name}</p>
+      <h2><MarqueeText text={test.title} /></h2>{scope !== 'results' && <span className="field-hint">{priceLabel(test.price_uzs)}</span>}<p className="publisher-name"><Icon name="users" size={15} />{test.publisher_name}</p>
       {scope === 'results' && test.assessment_kind === 'answer_key' && <span className="field-hint">Bot tekshiruvi</span>}
       {scope === 'results' && test.score != null && <div className="result-card-score"><strong>{test.score}<small> {scoreUnit(test.scoring_method)}</small></strong><span>{test.rank}-o‘rin</span></div>}
       <div className="catalog-card-bottom"><div className="catalog-meta"><span><Icon name="file" size={14} />{test.total_questions} savol</span><span><Icon name="clock" size={14} />{test.duration_minutes ? `${test.duration_minutes} daq.` : 'Cheklanmagan'}</span></div><span className="catalog-card-action">{test.submission_id ? test.status === 'finished' ? 'Natijani ko‘rish' : 'Javoblar' : test.draft_revision != null ? test.duration_minutes !== null ? 'Qaytish' : 'Davom etish' : 'Boshlash'}<Icon name="arrow" size={16} /></span></div>
@@ -196,7 +199,8 @@ function TestIntroduction({ handle, back, start, identified }: { handle: string;
         {test.duration_minutes !== null ? <Alert tone="warning">{test.draft_revision != null ? 'Vaqt davom etmoqda.' : 'Vaqt «Testni boshlash» bosilganda boshlanadi.'} Ilovani yopish soatni to‘xtatmaydi. Muddat tugaganda saqlangan javoblar topshiriladi.</Alert> : <p className="field-hint">Vaqt cheklanmagan. Keyinroq davom ettirish mumkin.</p>}
         <ul className="intro-checklist"><li><Icon name="check" size={18} /><span>Javoblar avtomatik saqlanadi.</span></li><li><Icon name="shield" size={18} /><span>Bir marta topshirasiz.</span></li><li><Icon name="chart" size={18} /><span>Javoblar topshirgach, ball va o‘rin test yakunlangach ko‘rinadi.{test.open_questions_count > 0 && ` ${test.open_questions_count} ta ochiq javob tekshiriladi.`}</span></li></ul>
       </>}
-      {test.status === 'finished' && !test.submission_id ? <Alert tone="warning">Bu sessiya yakunlangan. Yangi javoblar qabul qilinmaydi.</Alert> : <button className="full-width" disabled={busy} onClick={() => void open()}>{busy ? 'Ochilmoqda…' : test.submission_id ? 'Natijamni ko‘rish' : test.draft_revision != null ? test.duration_minutes !== null ? 'Testga qaytish' : 'Davom ettirish' : test.assessment_kind === 'answer_key' ? 'Javoblarni kiritish' : 'Testni boshlash'}<Icon name="arrow" size={18} /></button>}
+      {test.status === 'finished' && !test.submission_id ? <Alert tone="warning">Bu sessiya yakunlangan. Yangi javoblar qabul qilinmaydi.</Alert> : test.access?.allowed === false ? <p className="field-hint">Testga kirish · {priceLabel(test.price_uzs)}</p> : <button className="full-width" disabled={busy} onClick={() => void open()}>{busy ? 'Ochilmoqda…' : test.submission_id ? 'Natijamni ko‘rish' : test.draft_revision != null ? test.duration_minutes !== null ? 'Testga qaytish' : 'Davom ettirish' : test.assessment_kind === 'answer_key' ? 'Javoblarni kiritish' : 'Testni boshlash'}<Icon name="arrow" size={18} /></button>}
     </section> : !error && <Loading label="Test ma’lumotlari yuklanmoqda…" />}
+    {test?.status === 'active' && test.access?.allowed === false && <PaymeCardCheckout testHandle={handle} onPaid={() => void load()} />}
   </>;
 }

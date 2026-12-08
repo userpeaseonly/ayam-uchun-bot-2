@@ -177,7 +177,7 @@ async def test_price_and_brand_metadata_do_not_enable_charging_or_teacher_privil
         test = await publish(owner)
         payload = await platform.test_for_student(test['public_id'], 10)
         assert payload['access'] == {'allowed': True, 'reason': 'free_launch', 'charging_enabled': False,
-            'standard_price_uzs': 5000, 'currency': 'UZS', 'brand_publisher': owner == 111}
+            'standard_price_uzs': 0, 'currency': 'UZS', 'brand_publisher': owner == 111}
         async with get_db_connection() as db:
             assert (await platform.one(db, 'SELECT price_uzs FROM test_templates WHERE id = ?', (test['template_id'],)))['price_uzs'] == 5000
     monkeypatch.setattr(config, 'ADMIN_IDS', [])
@@ -342,3 +342,26 @@ async def test_compact_catalog_pages_search_and_validate_page_size(public_db):
     for limit in [True, False, None, 2.5, '2']:
         with pytest.raises(platform.PlatformError):
             await catalog.list_tests(10, limit=limit)
+
+
+@pytest.mark.asyncio
+async def test_import_price_persists_and_existing_free_sessions_stay_free(public_db):
+    old = await publish()
+    assert old['price_uzs'] == 0
+    ident = await draft()
+    revision = await platform.save_import(ident, 9001, content(), 0, price_uzs=9876)
+    assert (await platform.get_import(ident, 9001))['price_uzs'] == 9876
+    test_id = await platform.publish_import(ident, 9001, revision)
+    summary = await catalog.summary(test_id, 10)
+    assert summary['price_uzs'] == summary['standard_price_uzs'] == 9876
+    with pytest.raises(platform.PlatformError) as denied:
+        await platform.test_for_student(summary['public_id'], 10)
+    assert denied.value.status == 402
+    with pytest.raises(platform.PlatformError):
+        await catalog.update_listing(test_id, 9002, 'public', '', price_uzs=0)
+    assert (await catalog.summary(test_id, 10))['price_uzs'] == 9876
+    # Old metadata on the template cannot turn a free session into a purchase.
+    async with get_db_connection() as db:
+        await db.execute('UPDATE test_templates SET price_uzs=10000 WHERE id=?', (old['template_id'],))
+        await db.commit()
+    assert (await platform.test_for_student(old['public_id'], 10))['access']['allowed']

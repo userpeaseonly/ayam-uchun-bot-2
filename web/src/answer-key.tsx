@@ -1,3 +1,4 @@
+import { PricingFields, priceLabel } from './pricing';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, post, questionAnswered } from './api';
 import type { Answers, Results, StudentQuestion, Visibility } from './types';
@@ -7,7 +8,7 @@ import type { KeyEdit, KeySlot } from './quick-keys';
 import { alternatives, blankKeyRow as blank, msKeyRows, splitAlternatives, type KeyRow } from './answer-key-format';
 import './answer-key.css';
 
-type KeyDraft = { title: string; visibility: Visibility; rows: KeyRow[]; request_key: string; paste_text: string; paste_start: string };
+type KeyDraft = { price_uzs: number; title: string; visibility: Visibility; rows: KeyRow[]; request_key: string; paste_text: string; paste_start: string };
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Amal bajarilmadi.';
 
 function AlternativeEditor({ label, value, onChange }: { label: string; value: string; onChange(value: string): void }) {
@@ -25,6 +26,7 @@ function AlternativeEditor({ label, value, onChange }: { label: string; value: s
 }
 
 export function AnswerKeyEditor({ back, published }: { back(): void; published(id: number): void }) {
+  const [price, setPrice] = useState(0);
   const [title, setTitle] = useState('');
   const [visibility, setVisibility] = useState<Visibility>('public');
   const [rows, setRows] = useState<KeyRow[]>(Array.from({ length: 5 }, blank));
@@ -48,7 +50,7 @@ export function AnswerKeyEditor({ back, published }: { back(): void; published(i
   const conflicted = useRef(false);
   const queue = useRef<Promise<void> | null>(null);
   const latest = useRef<KeyDraft | null>(null);
-  const snapshot: KeyDraft = { title, visibility, rows, request_key: requestKey.current, paste_text: paste.text, paste_start: paste.start };
+  const snapshot: KeyDraft = { price_uzs: price, title, visibility, rows, request_key: requestKey.current, paste_text: paste.text, paste_start: paste.start };
   latest.current = snapshot;
   const serialized = JSON.stringify(snapshot);
   const dirty = loaded && serialized !== saved.current;
@@ -57,7 +59,7 @@ export function AnswerKeyEditor({ back, published }: { back(): void; published(i
       const value = await api<{ revision: number; draft: KeyDraft | null }>('/teacher/answer-key-draft');
       revision.current = value.revision;
       if (value.draft) {
-        const d = value.draft; setTitle(d.title); setVisibility(d.visibility); setRows(d.rows); requestKey.current = d.request_key;
+        const d = value.draft; setPrice(d.price_uzs ?? 0); setTitle(d.title); setVisibility(d.visibility); setRows(d.rows); requestKey.current = d.request_key;
         const restored = { text: d.paste_text, start: d.paste_start }; setPaste(restored); setInitialPaste(restored);
         latest.current = d; saved.current = JSON.stringify(d);
       } else saved.current = JSON.stringify(latest.current);
@@ -122,7 +124,7 @@ export function AnswerKeyEditor({ back, published }: { back(): void; published(i
     setError('');
   }
   function payload() {
-    return { title: title.trim(), visibility, questions: rows.map((row, i) => ({ number: i + 1, kind: row.kind,
+    return { price_uzs: price, title: title.trim(), visibility, questions: rows.map((row, i) => ({ number: i + 1, kind: row.kind,
       ...(row.kind === 'choice' ? { answer: row.answer, option_count: row.optionCount } : row.kind === 'open' ? { accepted_answers: alternatives(row.accepted) } : { parts: [{ id: 'a', accepted_answers: alternatives(row.a) }, { id: 'b', accepted_answers: alternatives(row.b) }] }),
     })) };
   }
@@ -130,13 +132,14 @@ export function AnswerKeyEditor({ back, published }: { back(): void; published(i
     setError('');
     if (quickPending) { setError('Avval ro‘yxatdagi javoblarni qo‘llang yoki ro‘yxatni tozalang.'); return; }
     if (!title.trim()) { setError('Test nomini kiriting.'); return; }
+    if (!Number.isInteger(price) || price < 0 || price > 100000000) { setError('Test narxini butun so‘mda kiriting.'); return; }
     const missing = rows.findIndex(row => row.kind === 'choice' ? !row.answer : row.kind === 'open' ? !alternatives(row.accepted).length : !alternatives(row.a).length || !alternatives(row.b).length);
     if (missing >= 0) { setError(`${missing + 1}-savolning javob kalitini to‘ldiring.`); const field = document.querySelector<HTMLElement>(`[data-key-number="${missing + 1}"] input, [data-key-number="${missing + 1}"] textarea, [data-key-number="${missing + 1}"] button`); field?.scrollIntoView({ block: 'center' }); field?.focus(); return; }
     if (rows.filter(row => row.kind !== 'choice').length > 9) { setError('Ko‘pi bilan 9 ta ochiq yoki a/b savol mumkin.'); return; }
     setPreviewOpen(true); requestAnimationFrame(() => document.getElementById('key-publication-preview')?.scrollIntoView({ block: 'start' })); return;
   }
   async function confirmPublish() {
-    if (!await confirm({ title: 'Testni e’lon qilish', description: 'Javob kalitini tekshirdingizmi? E’lon qilingach ushbu sessiya o‘zgarmaydi.', action: 'Testni e’lon qilish' })) return;
+    if (!await confirm({ title: 'Testni e’lon qilish', description: `${priceLabel(price)}. Javob kalitini tekshirdingizmi? E’lon qilingach ushbu sessiya o‘zgarmaydi.`, action: 'Testni e’lon qilish' })) return;
     setPreviewOpen(false); publishing.current = true; setBusy(true);
     try {
       const key = payload(); const serialized = JSON.stringify(key);
@@ -155,7 +158,7 @@ export function AnswerKeyEditor({ back, published }: { back(): void; published(i
     {error && <Alert>{error}<button className="quiet" onClick={() => void save().then(() => setError('')).catch(error => setError(errorText(error)))}>Saqlashni qayta urinish</button></Alert>}
     <fieldset className="editor-fields" disabled={busy}>
       <section className="card key-settings"><label className="field">Test nomi<input maxLength={300} value={title} onChange={e => setTitle(e.target.value)} placeholder="Masalan: Ona tili · 1-variant" /></label>
-        <div className="key-settings-row"><label className="field">Savollar soni<select value={rows.length} onChange={e => void count(Number(e.target.value))}>{Array.from({ length: 40 }, (_, i) => <option key={i + 5} value={i + 5}>{i + 5}</option>)}</select></label><label className="field">Ko‘rinish<select value={visibility} onChange={e => setVisibility(e.target.value as Visibility)}><option value="public">Barcha uchun ochiq</option><option value="unlisted">Faqat havola orqali</option></select></label></div>
+        <PricingFields price={price} change={setPrice} /><div className="key-settings-row"><label className="field">Savollar soni<select value={rows.length} onChange={e => void count(Number(e.target.value))}>{Array.from({ length: 40 }, (_, i) => <option key={i + 5} value={i + 5}>{i + 5}</option>)}</select></label><label className="field">Ko‘rinish<select value={visibility} onChange={e => setVisibility(e.target.value as Visibility)}><option value="public">Barcha uchun ochiq</option><option value="unlisted">Faqat havola orqali</option></select></label></div>
         <button className="secondary" onClick={async () => { if (!(rows.some(row => row.answer || row.accepted || row.a || row.b) || paste.text.trim()) || await confirm({ title: 'MS shakliga o‘tilsinmi?', description: 'Hozirgi kalit o‘rniga 35 ta variantli, 4 ta ochiq va 5 ta a/b savol yaratiladi.', action: 'MS shaklini tanlash' })) setRows(msKeyRows()); }}>MS: 35 variantli · 4 ochiq · 5 a/b</button>
       </section>
       <section className="card key-entry-card"><QuickKeyEntry slots={quickSlots} apply={applyQuick} pending={setQuickPending} disabled={busy} defaultOpen initialPaste={initialPaste} pasteChanged={setPaste} configure={number => { setConfigurationNumber(number); setConfigurationOpen(true); requestAnimationFrame(() => document.getElementById('key-configuration')?.scrollIntoView({ block: 'start' })); }} /></section>

@@ -532,9 +532,42 @@ and are never stored, logged or returned. Test and production use distinct
 consent versions; changing modes clears the open form and in-memory token.
 Only owners can read, refresh, pay or cancel their orders.
 
-This integration check does not implement paid assessment access. Sales of
-digital tests inside Telegram remain subject to
-[Telegram's Stars rules](https://core.telegram.org/bots/payments-stars).
+### Free and paid test sessions
+
+Teachers choose **Bepul** or **Pullik** and a whole-so‘m price in publication
+settings (PDF/image imports and paper answer keys). Existing sessions migrate as
+free. Public/unlisted visibility is independent of pricing. Session settings can
+change the price only before any attempt, submission or unresolved payment order;
+a new session copies the original price but has its own access purchases.
+
+A paid test's introduction shows the price and Payme card checkout. The API
+accepts the test handle, request ID and explicit consent, never a client amount.
+The order snapshots the test ID and exact amount in integer tiyin (7,351 UZS =
+735,100 tiyin). Consent is bound to the test, price and environment. Test access
+requires a strictly matched live receipt in state 4; creation, card verification,
+redirects and sandbox payments cannot grant access. The teacher can preview their
+own test; ADMIN_IDS does not grant free access to other publishers' paid tests.
+Content, media, audio explanations, answer writes and starting the timer use the
+same access boundary. The timer begins after payment when the student starts.
+
+Purchases are one-time per student/session. Concurrent checkout requests reuse a
+durable order and unknown charges are reconciled without replay. Returning to
+the test restores checkout state. Self-service refunds remain available only for
+the 1,000 UZS integration check; paid test refund requests go through payment
+support. A provider-confirmed cancellation/refund revokes paid access. Keep the
+original environment's credentials for reconciliation and back up before
+migration 14; older images require a compatible database restore.
+
+No additional payment environment variables are needed beyond the Subscribe
+configuration above. Enable live mode only with your production terminal;
+sandbox purchases deliberately do not unlock real tests. Configure actual sale
+fiscalization/service details with Payme for your business.
+
+**Telegram distribution:** this implements Payme checkout technically, but
+[Telegram requires Stars for digital goods sold inside bots and Mini Apps](https://core.telegram.org/bots/payments-stars).
+A working Payme transaction does not make selling digital tests inside Telegram
+compliant with those rules. Standalone website sales and Telegram digital sales
+must follow the appropriate payment channel.
 
 ### Older standalone browser invoice pilots: Click and Payme Merchant API
 

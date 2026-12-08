@@ -269,6 +269,35 @@ MIGRATIONS = [
         "CREATE INDEX idx_subscribe_owner ON payme_subscribe_orders(user_id,bot_id,created_at)",
         "CREATE INDEX idx_subscribe_pending ON payme_subscribe_orders(next_check,lease_until)",
     ],
+    [
+        # Existing sessions remain free; the old template price was metadata only.
+        "ALTER TABLE tests ADD COLUMN price_uzs INTEGER NOT NULL DEFAULT 0 CHECK(price_uzs BETWEEN 0 AND 100000000)",
+        "ALTER TABLE imports ADD COLUMN price_uzs INTEGER NOT NULL DEFAULT 0 CHECK(price_uzs BETWEEN 0 AND 100000000)",
+        "ALTER TABLE payme_subscribe_orders RENAME TO payme_subscribe_orders_old",
+        """CREATE TABLE payme_subscribe_orders (
+            id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, bot_id INTEGER NOT NULL,
+            merchant TEXT NOT NULL, environment TEXT NOT NULL DEFAULT 'test' CHECK(environment IN ('test','live')),
+            request_key TEXT NOT NULL, purpose TEXT NOT NULL DEFAULT 'integration_test' CHECK(purpose IN ('integration_test','test_purchase')),
+            amount INTEGER NOT NULL CHECK(amount > 0 AND amount <= 10000000000 AND amount % 100 = 0),
+            status TEXT NOT NULL CHECK(status IN ('creating','ready','pending','paid','cancelling','cancelled','refunded','review')),
+            terms_version TEXT NOT NULL, accepted_at INTEGER NOT NULL,
+            created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+            receipt_id TEXT, receipt_state INTEGER, pay_time INTEGER NOT NULL DEFAULT 0,
+            pay_attempted INTEGER NOT NULL DEFAULT 0, token_hash TEXT,
+            cancel_requested INTEGER NOT NULL DEFAULT 0, lease_until INTEGER NOT NULL DEFAULT 0,
+            next_check INTEGER NOT NULL DEFAULT 0, issue TEXT,
+            test_id INTEGER REFERENCES tests(id),
+            CHECK((purpose='integration_test' AND test_id IS NULL AND amount=100000) OR (purpose='test_purchase' AND test_id IS NOT NULL)),
+            UNIQUE(user_id,bot_id,merchant,environment,request_key),
+            UNIQUE(bot_id,merchant,environment,token_hash), UNIQUE(environment,receipt_id)
+        )""",
+        "INSERT INTO payme_subscribe_orders SELECT *, NULL FROM payme_subscribe_orders_old",
+        "DROP TABLE payme_subscribe_orders_old",
+        "CREATE INDEX idx_subscribe_owner ON payme_subscribe_orders(user_id,bot_id,created_at)",
+        "CREATE INDEX idx_subscribe_pending ON payme_subscribe_orders(next_check,lease_until)",
+        "CREATE INDEX idx_subscribe_access ON payme_subscribe_orders(test_id,user_id,bot_id,environment,status)",
+        "CREATE UNIQUE INDEX idx_subscribe_purchase_open ON payme_subscribe_orders(test_id,user_id,bot_id,environment) WHERE purpose='test_purchase' AND status IN ('creating','ready','pending','paid','cancelling','review')",
+    ],
 ]
 
 

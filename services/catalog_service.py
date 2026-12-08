@@ -12,9 +12,9 @@ from services.test_document import TestDocument
 
 SUMMARY_SQL = """SELECT t.id, t.public_id, t.code, t.title, t.status,
     t.total_questions, t.open_questions_count, t.visibility, t.subject,
-    t.created_at, t.finished_at, t.template_id, t.duration_minutes, t.scoring_method, t.assessment_kind,
+    t.price_uzs, t.created_at, t.finished_at, t.template_id, t.duration_minutes, t.scoring_method, t.assessment_kind,
     COALESCE(NULLIF(p.full_name, ''), NULLIF(t.publisher_name, ''), 'Ism hali kiritilmagan') AS publisher_name,
-    COALESCE(tt.price_uzs, 5000) AS standard_price_uzs,
+    t.price_uzs AS standard_price_uzs,
     s.id AS submission_id, COALESCE(d.revision, CASE WHEN ta.user_id IS NOT NULL THEN 0 END) AS draft_revision,
     CASE WHEN t.status = 'finished' THEN s.total_score END AS score,
     CASE WHEN t.status = 'finished' THEN s.rank END AS rank
@@ -122,16 +122,18 @@ async def list_tests(user_id, *, scope="public", query="", subject="", before=No
             "subjects": [item["subject"] for item in subjects], **({"counts": counts} if counts is not None else {})}
 
 
-async def create_session(db, owner_id, template, name, visibility, subject, duration_minutes=None):
+async def create_session(db, owner_id, template, name, visibility, subject, duration_minutes=None, price_uzs=0):
+    from services.access_policy import validate_price
+    price_uzs = validate_price(price_uzs)
     code = "T-" + str(secrets.randbelow(900000) + 100000)
     while await one(db, "SELECT id FROM tests WHERE code = ?", (code,)):
         code = "T-" + str(secrets.randbelow(900000) + 100000)
     document = TestDocument.model_validate_json(template["document_json"])
     cursor = await db.execute("""INSERT INTO tests(code, title, created_by, total_questions, open_questions_count,
-        document_json, source_import_id, template_id, public_id, visibility, subject, publisher_name, duration_minutes, scoring_method, assessment_kind)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'rasch_v1', ?)""",
+        document_json, source_import_id, template_id, public_id, visibility, subject, publisher_name, duration_minutes, scoring_method, assessment_kind, price_uzs)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'rasch_v1', ?, ?)""",
         (code, document.title, owner_id, len(document.questions), sum(q.kind == "open" for q in document.questions),
-         template["document_json"], template["source_import_id"], template["id"], uuid.uuid4().hex, visibility, subject, name, duration_minutes, template.get('assessment_kind', 'questions')))
+         template["document_json"], template["source_import_id"], template["id"], uuid.uuid4().hex, visibility, subject, name, duration_minutes, template.get('assessment_kind', 'questions'), price_uzs))
     test_id = cursor.lastrowid
     await db.executemany("INSERT INTO questions(test_id, question_num, question_type, correct_answer, ai_instructions, assigned_points, content_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
         [(test_id, q.number, "open" if q.kind == "open" else "closed", q.answer or None, q.rubric,
@@ -154,18 +156,27 @@ async def new_session(test_id, owner_id, request_key):
         prior = await one(db, "SELECT test_id FROM session_requests WHERE owner_id = ? AND request_key = ?", (owner_id, request_key))
         if prior:
             return prior["test_id"]
-        created = await create_session(db, owner_id, template, name, source["visibility"], source["subject"], source["duration_minutes"])
+        created = await create_session(db, owner_id, template, name, source["visibility"], source["subject"], source["duration_minutes"], source["price_uzs"])
         await db.execute("INSERT INTO session_requests VALUES (?, ?, ?)", (owner_id, request_key, created))
         await db.commit()
     return created
 
 
-async def update_listing(test_id, owner_id, visibility, subject, duration_minutes=UNSET):
+async def update_listing(test_id, owner_id, visibility, subject, duration_minutes=UNSET, price_uzs=UNSET):
     visibility, subject = publication_metadata(visibility, subject)
     async with get_db_connection() as db:
         await db.execute("BEGIN IMMEDIATE")
         test = await one(db, "SELECT * FROM tests WHERE id = ?", (test_id,))
         require_owner(test, owner_id)
+        from services.access_policy import validate_price
+        price = validate_price(test['price_uzs'] if price_uzs is UNSET else price_uzs)
+        if price != test['price_uzs']:
+            started = await one(db, "SELECT id FROM submissions WHERE test_id=? LIMIT 1", (test_id,))
+            started = started or await one(db, "SELECT user_id FROM answer_drafts WHERE test_id=? LIMIT 1", (test_id,))
+            started = started or await one(db, "SELECT user_id FROM timed_attempts WHERE test_id=? LIMIT 1", (test_id,))
+            started = started or await one(db, "SELECT id FROM payme_subscribe_orders WHERE test_id=? AND status IN ('creating','ready','pending','paid','cancelling','review') LIMIT 1", (test_id,))
+            if started or test['status'] != 'active':
+                raise PlatformError('O‘quvchi boshlagach yoki to‘lov buyurtmasi ochilgach narx o‘zgarmaydi. Yangi sessiya oching.', 409)
         name = await publisher_name(db, owner_id)
         if not test["document_json"]:
             raise PlatformError("Avval savol matnlari yuklangan test yarating.", 409)
@@ -179,5 +190,5 @@ async def update_listing(test_id, owner_id, visibility, subject, duration_minute
             started = started or await one(db, "SELECT user_id FROM submissions WHERE test_id = ? LIMIT 1", (test_id,))
             if test["status"] != "active" or started:
                 raise PlatformError("O‘quvchilar boshlagach vaqt chegarasini o‘zgartirib bo‘lmaydi. Yangi sessiya oching.", 409)
-        await db.execute("UPDATE tests SET visibility = ?, subject = ?, publisher_name = ?, duration_minutes = ? WHERE id = ?", (visibility, subject, name, duration, test_id))
+        await db.execute("UPDATE tests SET visibility = ?, subject = ?, publisher_name = ?, duration_minutes = ?, price_uzs = ? WHERE id = ?", (visibility, subject, name, duration, price, test_id))
         await db.commit()

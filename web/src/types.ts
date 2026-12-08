@@ -11,13 +11,14 @@ export type Question = {
 export type TestDocument = { version: 1; title: string; passages: Passage[]; questions: Question[]; warnings: string[] };
 export type ImportRecord = {
   id: string; title: string; status: string; progress: number; error: string | null;
-  duration_minutes: number | null; visibility: Visibility; subject: string; revision: number; document: TestDocument | null; published_test_id: number | null;
+  price_uzs: number; duration_minutes: number | null; visibility: Visibility; subject: string; revision: number; document: TestDocument | null; published_test_id: number | null;
   assets: { id: string; kind: string; page: number; original_name: string }[];
 };
 export type Visibility = 'public' | 'unlisted';
 export type Scoring = { method: 'legacy_tertile' | 'rasch_v1'; status?: 'pending' | 'provisional' | 'unavailable'; version?: string; participants?: number; warnings?: string[]; label?: string };
 export type Profile = { full_name: string };
 export type TestSummary = { id: number; public_id: string; code: string; title: string; status: string; total_questions: number;
+  price_uzs: number; access?: { allowed: boolean; reason: string };
   assessment_kind?: 'questions' | 'answer_key';
   duration_minutes: number | null; scoring_method?: Scoring['method']; active_attempts?: number; open_questions_count: number; visibility: Visibility; subject: string; publisher_name: string; created_at: string;
   share_url: string; template_id: number | null; standard_price_uzs: number; submission_id: number | null; draft_revision: number | null; score: number | null; rank: number | null };

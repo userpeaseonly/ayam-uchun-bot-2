@@ -155,7 +155,8 @@ def require_subscribe_session(request):
 
 async def subscribe_history(request):
     require_subscribe_session(request)
-    return web.json_response(await payme_subscribe.history(user(request)['id']))
+    test = await platform.load_test(request.query['test']) if request.query.get('test') else None
+    return web.json_response(await payme_subscribe.history(user(request)['id'], test))
 
 
 async def subscribe_action(request):
@@ -166,11 +167,14 @@ async def subscribe_action(request):
     action = request.match_info['action']
     fields = {'create': {'request_key', 'terms_version', 'accepted_terms'}, 'pay': {'order_id', 'token'},
               'cancel': {'order_id'}, 'refresh': {'order_id'}}[action]
+    if action == 'create' and isinstance(data, dict) and 'test' in data:
+        fields = fields | {'test'}
     if not isinstance(data, dict) or set(data) != fields:
         raise platform.PlatformError('To‘lov maydonlari noto‘g‘ri.')
     owner = user(request)['id']
     if action == 'create':
-        result = await payme_subscribe.create_order(owner, data['request_key'], data['terms_version'], data['accepted_terms'])
+        test = await platform.load_test(data['test']) if 'test' in data else None
+        result = await payme_subscribe.create_order(owner, data['request_key'], data['terms_version'], data['accepted_terms'], test['id'] if test else None)
     elif action == 'pay':
         result = await payme_subscribe.pay(owner, data['order_id'], data['token'])
     elif action == 'cancel':
@@ -276,7 +280,7 @@ async def import_detail(request):
     if request.method == "GET":
         return web.json_response(await platform.get_import(import_id, owner))
     data = await body(request)
-    revision = await platform.save_import(import_id, owner, data["document"], data["revision"], data.get("visibility"), data.get("subject"), data.get("duration_minutes", platform.UNSET))
+    revision = await platform.save_import(import_id, owner, data["document"], data["revision"], data.get("visibility"), data.get("subject"), data.get("duration_minutes", platform.UNSET), data.get("price_uzs", platform.UNSET))
     return web.json_response({"revision": revision})
 
 
@@ -386,7 +390,7 @@ async def test_action(request):
         return web.json_response({"test_id": created}, status=201)
     if action == "listing":
         data = await body(request)
-        await catalog.update_listing(test_id, owner, data.get("visibility"), data.get("subject", ""), data.get("duration_minutes", platform.UNSET))
+        await catalog.update_listing(test_id, owner, data.get("visibility"), data.get("subject", ""), data.get("duration_minutes", platform.UNSET), data.get("price_uzs", platform.UNSET))
     elif action == "finish":
         from services.scoring_service import run_test_analytics_and_scoring
         await run_test_analytics_and_scoring(test_id, finish=True, owner_id=owner)
@@ -508,7 +512,8 @@ async def introduction(request):
     if not test["document_json"] or test["status"] not in ("active", "finished"):
         raise platform.PlatformError("Test topilmadi.", 404)
     result = await catalog.summary(test["id"], user(request)["id"])
-    result["access"] = access_policy.access_details(test, user(request)["id"])
+    async with get_db_connection() as db:
+        result["access"] = await access_policy.decision(db, test, user(request)["id"])
     decorate(request, [result])
     return web.json_response(result)
 

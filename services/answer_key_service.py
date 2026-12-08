@@ -48,6 +48,7 @@ class KeyQuestion(ContentModel):
 class AnswerKey(ContentModel):
     title: str = Field(min_length=1, max_length=300)
     visibility: Literal['public', 'unlisted'] = 'public'
+    price_uzs: int = Field(default=0, ge=0, le=100_000_000, strict=True)
     questions: list[KeyQuestion] = Field(min_length=5, max_length=44)
 
     def document(self):
@@ -89,6 +90,7 @@ class DraftRow(ContentModel):
 class KeyDraft(ContentModel):
     title: str = Field(default='', max_length=300)
     visibility: Literal['public', 'unlisted'] = 'public'
+    price_uzs: int = Field(default=0, ge=0, le=100_000_000, strict=True)
     rows: list[DraftRow] = Field(min_length=5, max_length=44)
     request_key: str = Field(pattern=r'^[a-f0-9]{32}$')
     paste_text: str = Field(default='', max_length=100000)
@@ -142,7 +144,7 @@ async def copy_key_to_draft(test_id, owner_id):
             copied.append(dict(kind='parts' if q.parts else 'open' if q.kind == 'open' else 'choice',
                 answer=q.answer or '', optionCount=len(q.options) if q.options else 4,
                 accepted='\n'.join(q.accepted_answers), a=parts.get('a', ''), b=parts.get('b', '')))
-        draft = KeyDraft.model_validate(dict(title=document.title, visibility=source['visibility'],
+        draft = KeyDraft.model_validate(dict(title=document.title, visibility=source['visibility'], price_uzs=source['price_uzs'],
             request_key=uuid.uuid4().hex, paste_text='', paste_start='', rows=copied))
         revision = (existing['revision'] if existing else 0) + 1
         await db.execute('''INSERT INTO teacher_key_drafts(owner_id,revision,payload_json) VALUES (?,?,?)
@@ -175,7 +177,7 @@ async def create_answer_key(owner_id, payload, request_key, draft_revision=None)
         cursor = await db.execute("INSERT INTO test_templates(owner_id,title,document_json,assessment_kind) VALUES (?,?,?,'answer_key')",
                                   (owner_id, document.title, serialized))
         template = dict(id=cursor.lastrowid, document_json=serialized, source_import_id=None, assessment_kind='answer_key')
-        test_id = await create_session(db, owner_id, template, name, parsed.visibility, '', None)
+        test_id = await create_session(db, owner_id, template, name, parsed.visibility, '', None, parsed.price_uzs)
         await db.execute('INSERT INTO answer_key_requests VALUES (?,?,?,?)', (owner_id, request_key, digest, test_id))
         if draft_revision is not None:
             await db.execute('UPDATE teacher_key_drafts SET payload_json=NULL,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE owner_id=?', (owner_id,))

@@ -159,7 +159,7 @@ def draft_data():
 async def test_teacher_key_draft_survives_reopen_conflicts_and_atomic_publication(platform_db):
     from services.answer_key_service import load_key_draft, save_key_draft
     assert await load_key_draft(111) == dict(revision=0, draft=None)
-    draft = draft_data()
+    draft = dict(draft_data(), price_uzs=0)
     assert await save_key_draft(111, draft, 0) == dict(revision=1)
     await init_db()
     assert (await load_key_draft(111))['draft'] == draft
@@ -192,7 +192,7 @@ async def test_teacher_draft_http_identity_csrf_and_invalid_data(platform_db):
     try:
         assert (await client.get('/api/teacher/answer-key-draft')).status == 401
         client.session.cookie_jar.update_cookies({'ayam_session': make_session(dict(id=111))})
-        draft = draft_data()
+        draft = dict(draft_data(), price_uzs=0)
         assert (await client.put('/api/teacher/answer-key-draft', json=dict(draft=draft, revision=0), headers={'Origin': 'https://attacker.invalid'})).status == 403
         assert (await client.put('/api/teacher/answer-key-draft', json=dict(draft=dict(draft, rows=[]), revision=0))).status == 400
         assert (await client.put('/api/teacher/answer-key-draft', json=dict(draft=draft, revision=0))).status == 200

@@ -210,11 +210,19 @@ async def test_v13_migration_preserves_existing_sandbox_receipts_and_claims(sand
     with monkeypatch.context() as patch:
         patch.setattr(migrations, 'MIGRATIONS', migrations.MIGRATIONS[:12])
         await init_db()
-        order = await create()
-        await payme.pay(111, order['id'], TOKEN)
+        # Seed the historical schema as the old application would; current
+        # checkout code must not be run against an intentionally old schema.
+        order = dict(id=uuid.uuid4().hex)
+        async with get_db_connection() as db:
+            await db.execute("""INSERT INTO payme_subscribe_orders
+                (id,user_id,bot_id,merchant,request_key,amount,status,terms_version,accepted_at,created_at,expires_at,
+                 receipt_id,receipt_state,pay_time,pay_attempted,token_hash)
+                VALUES (?,?,?,?,?,100000,'paid',?,1,1,2,?,4,1,1,?)""",
+                (order['id'],111,123456,MERCHANT,uuid.uuid4().hex,payme.TERMS_VERSION,uuid.uuid4().hex[:24],'old-token-hash'))
+            await db.commit()
         previous = await payme.owned_order(order['id'], 111)
     await init_db()
-    assert await payme.owned_order(order['id'], 111) == previous
+    assert await payme.owned_order(order['id'], 111) == dict(previous, test_id=None)
     live_mode(monkeypatch)
     new = await create(previous['request_key'])
     assert new['id'] != previous['id']
@@ -541,3 +549,165 @@ async def test_disabled_student_pilot_keeps_history_and_refunds_but_rejects_new_
     with pytest.raises(PlatformError):
         await payme.pay(222, order['id'], TOKEN)
     assert (await payme.cancel(222, order['id']))['status'] == 'refunded'
+
+
+async def priced_test(price=7351, owner=9001, duration=None):
+    from services import catalog_service as catalog
+    from services.answer_key_service import create_answer_key
+    await catalog.save_profile(owner, 'Dilnoza Karimova')
+    ident = await create_answer_key(owner, dict(title='Pullik test', visibility='unlisted', price_uzs=price,
+        questions=[dict(number=n, kind='choice', answer='A') for n in range(1, 6)]), uuid.uuid4().hex)
+    async with get_db_connection() as db:
+        # Use a timed question assessment as well as paper answer keys.
+        if duration:
+            await db.execute("UPDATE tests SET assessment_kind='questions',duration_minutes=? WHERE id=?", (duration, ident))
+            await db.commit()
+        return await one(db, 'SELECT * FROM tests WHERE id=?', (ident,))
+
+
+async def purchase(test, user=222, key=None):
+    return await payme.create_order(user, key or uuid.uuid4().hex,
+        payme.purchase_settings(user, test)['terms_version'], True, test['id'])
+
+
+@pytest.mark.asyncio
+async def test_purchase_exact_amount_access_owner_and_timer(sandbox, monkeypatch):
+    from services import platform_service as platform, access_policy
+    from services.timer_service import start_attempt
+    live_mode(monkeypatch)
+    test = await priced_test(duration=20)
+    async with get_db_connection() as db:
+        assert (await access_policy.decision(db, test, test['created_by']))['allowed']
+        assert not (await access_policy.decision(db, test, 111))['allowed']  # admin is not a free pass
+    for action in [lambda: platform.test_for_student(test['public_id'], 222),
+                   lambda: start_attempt(test['id'], {'id': 222}),
+                   lambda: platform.save_draft(test['id'], 222, {'1': 'A'}, 0),
+                   lambda: platform.submit_answers(test['id'], {'id': 222}, {'1': 'A'})]:
+        with pytest.raises(PlatformError) as denied:
+            await action()
+        assert denied.value.status == 402
+    async with get_db_connection() as db:
+        assert not await one(db, 'SELECT * FROM timed_attempts WHERE test_id=?', (test['id'],))
+    order = await purchase(test)
+    assert order['amount_uzs'] == 7351 and order['test_id'] == test['id']
+    assert sandbox.receipts[order['receipt_id']]['amount'] == 735100
+    assert not (await access_for(test, 222))['allowed']
+    paid = await payme.pay(222, order['id'], TOKEN)
+    assert paid['status'] == 'paid' and not paid['can_cancel']
+    assert (await access_for(test, 222))['allowed']
+    assert not (await access_for(test, 223))['allowed']
+    await start_attempt(test['id'], {'id': 222})
+    attempt = await platform.test_for_student(test['public_id'], 222)
+    assert attempt['timer'] is not None
+    with pytest.raises(PlatformError):
+        await purchase(test)
+    assert sandbox.calls.count('receipts.pay') == 1
+    with pytest.raises(PlatformError):
+        await payme.cancel(222, order['id'])
+    # Provider-confirmed refunds revoke access; the old receipt cannot unlock it.
+    receipt = sandbox.receipts[order['receipt_id']]
+    receipt['state'] = 50
+    await payme.apply_receipt(await payme.owned_order(order['id'], 222), receipt)
+    assert not (await access_for(test, 222))['allowed']
+
+
+async def access_for(test, user):
+    from services.access_policy import decision
+    async with get_db_connection() as db:
+        return await decision(db, test, user)
+
+
+@pytest.mark.asyncio
+async def test_purchase_concurrency_recovery_and_price_lock(sandbox, monkeypatch):
+    from services import catalog_service as catalog
+    live_mode(monkeypatch)
+    test = await priced_test()
+    sandbox.create_lost = True
+    orders = await asyncio.gather(*(purchase(test) for _ in range(5)))
+    assert len({o['id'] for o in orders}) == 1
+    assert sandbox.calls.count('receipts.create') == 1
+    order = orders[0]
+    assert not (await access_for(test, 222))['allowed']
+    with pytest.raises(PlatformError, match='narx'):
+        await catalog.update_listing(test['id'], 9001, 'unlisted', '', price_uzs=8000)
+    await payme.reconcile(order['id'])
+    recovered = await payme.owned_order(order['id'], 222)
+    assert recovered['status'] == 'ready'
+    sandbox.pay_lost = True
+    results = await asyncio.gather(*(payme.pay(222, order['id'], TOKEN) for _ in range(5)))
+    assert sandbox.calls.count('receipts.pay') == 1
+    assert not (await access_for(test, 222))['allowed']
+    await payme.reconcile(order['id'])
+    assert (await access_for(test, 222))['allowed']
+    assert sandbox.calls.count('receipts.pay') == 1
+
+
+@pytest.mark.asyncio
+async def test_sandbox_and_integration_check_do_not_unlock_tests(sandbox, monkeypatch):
+    test = await priced_test()
+    order = await purchase(test)
+    await payme.pay(222, order['id'], TOKEN)
+    assert not (await access_for(test, 222))['allowed']
+    live_mode(monkeypatch)
+    pilot = await create(user=222)
+    await payme.pay(222, pilot['id'], TOKEN + 'live')
+    assert not (await access_for(test, 222))['allowed']
+    live_order = await purchase(test)
+    assert live_order['id'] != order['id']
+
+
+@pytest.mark.asyncio
+async def test_price_validation_edits_copy_and_closed_test(sandbox, monkeypatch):
+    from services import catalog_service as catalog
+    from services.answer_key_service import create_answer_key, copy_key_to_draft, load_key_draft
+    from services.access_policy import validate_price
+    for invalid in (True, -1, 1.5, '5000', None, 100000001):
+        with pytest.raises(PlatformError):
+            validate_price(invalid)
+    live_mode(monkeypatch)
+    test = await priced_test(0)
+    assert (await access_for(test, 222))['allowed']
+    with pytest.raises(PlatformError):
+        await purchase(test)
+    await catalog.update_listing(test['id'], 9001, 'public', '', price_uzs=12777)
+    async with get_db_connection() as db:
+        test = await one(db, 'SELECT * FROM tests WHERE id=?', (test['id'],))
+    other_id = await catalog.new_session(test['id'], 9001, uuid.uuid4().hex)
+    assert (await catalog.summary(other_id, 222))['price_uzs'] == 12777
+    await copy_key_to_draft(test['id'], 9001)
+    assert (await load_key_draft(9001))['draft']['price_uzs'] == 12777
+    old_version = payme.purchase_settings(222, dict(test, price_uzs=1000))['terms_version']
+    with pytest.raises(PlatformError):
+        await payme.create_order(222, uuid.uuid4().hex, old_version, True, test['id'])
+    order = await purchase(test)
+    async with get_db_connection() as db:
+        await db.execute("UPDATE tests SET status='finished' WHERE id=?", (test['id'],))
+        await db.commit()
+    with pytest.raises(PlatformError):
+        await payme.pay(222, order['id'], TOKEN)
+    assert 'receipts.pay' not in sandbox.calls
+
+
+@pytest.mark.asyncio
+async def test_purchase_http_rejects_amount_tampering_and_wrong_user(sandbox, monkeypatch):
+    live_mode(monkeypatch)
+    test = await priced_test()
+    client = TestClient(TestServer(create_web_app()))
+    await client.start_server()
+    try:
+        client.session.cookie_jar.update_cookies({'ayam_session': make_session(dict(id=222))})
+        intro = await (await client.get('/api/tests/' + test['public_id'] + '/intro')).json()
+        assert intro['price_uzs'] == 7351 and intro['access']['allowed'] is False
+        assert 'questions' not in intro
+        history = await (await client.get('/api/payme-subscribe?test=' + test['public_id'])).json()
+        data = dict(test=test['public_id'], request_key=uuid.uuid4().hex,
+                    terms_version=history['settings']['terms_version'], accepted_terms=True)
+        assert (await client.post('/api/payme-subscribe/create', json=dict(data, amount=1))).status == 400
+        response = await client.post('/api/payme-subscribe/create', json=data)
+        assert response.status == 200
+        order = await response.json()
+        assert order['amount_uzs'] == 7351
+        client.session.cookie_jar.update_cookies({'ayam_session': make_session(dict(id=223))})
+        assert (await client.post('/api/payme-subscribe/pay', json=dict(order_id=order['id'], token=TOKEN))).status == 404
+    finally:
+        await client.close()

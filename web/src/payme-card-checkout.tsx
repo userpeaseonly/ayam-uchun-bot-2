@@ -1,3 +1,4 @@
+import { priceLabel } from './pricing';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, post } from './api';
 import { Alert, Icon, Loading, PageControls, usePagedList } from './ui';
@@ -7,13 +8,17 @@ import './payments.css';
 import './payme-card.css';
 
 type Order = { environment: 'test' | 'live'; id: string; status: string; amount_uzs: number; created_at: number; receipt_id: string | null; issue: string | null; can_pay: boolean; can_cancel: boolean };
-type History = { settings: { environment: 'test' | 'live'; endpoint: string; enabled: boolean; merchant_id: string | null; terms_version: string; terms_text: string; support_url: string | null }; orders: Order[] };
+type History = { settings: { environment: 'test' | 'live'; endpoint: string; enabled: boolean; merchant_id: string | null; amount_uzs: number; terms_version: string; terms_text: string; support_url: string | null }; orders: Order[] };
 const messages: Record<string, string> = { creating: 'Buyurtma tayyorlanmoqda', ready: 'Karta tasdig‘i kutilmoqda', pending: 'Payme tasdig‘i kutilmoqda', paid: 'To‘lov tasdiqlandi', cancelling: 'Bekor qilish tasdig‘i kutilmoqda', cancelled: 'Buyurtma bekor qilindi', refunded: 'To‘lov qaytarildi', expired: 'Buyurtma muddati tugadi', review: 'Buyurtmani yordam xizmati tekshirishi kerak' };
 const activeStatuses = ['creating', 'ready', 'pending', 'cancelling', 'review', 'expired'];
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'So‘rov bajarilmadi.';
 const newKey = () => crypto.randomUUID().replaceAll('-', '');
 
-export function PaymeCardCheckout() {
+export function PaymeCardCheckout({ testHandle, onPaid }: { testHandle?: string; onPaid?(): void } = {}) {
+  const purchase = Boolean(testHandle);
+  const historyPath = '/payme-subscribe' + (testHandle ? '?test=' + encodeURIComponent(testHandle) : '');
+  const paidCallback = useRef(onPaid); paidCallback.current = onPaid;
+  const notified = useRef('');
   const [history, setHistory] = useState<History | null>(null);
   const [order, setOrder] = useState<Order | null>(null);
   const [stage, setStage] = useState<CheckoutStage>('card');
@@ -36,6 +41,8 @@ export function PaymeCardCheckout() {
   const page = usePagedList(history?.orders || [], 3, 0);
   const issue = checkoutIssue(order?.issue || null);
   const live = history?.settings.environment === 'live';
+  const amount = order?.amount_uzs ?? history?.settings.amount_uzs ?? 1000;
+  const amountText = priceLabel(amount);
   const connection = (): PaymeConnection => ({ ...history!.settings, merchant_id: history!.settings.merchant_id! });
 
   function select(item: Order | null) { selected.current = item?.id || null; setOrder(item); }
@@ -45,12 +52,12 @@ export function PaymeCardCheckout() {
     const currentEpoch = epoch.current;
     refreshing.current = true;
     try {
-      let data = await api<History>('/payme-subscribe');
+      let data = await api<History>(historyPath);
       if (!alive.current || working.current || currentEpoch !== epoch.current) return;
       const pending = data.orders.find(item => item.environment === data.settings.environment && (['creating', 'pending', 'cancelling'].includes(item.status) || item.issue === 'provider_access_denied'));
       if (pending) {
         await post('/payme-subscribe/refresh', { order_id: pending.id });
-        data = await api<History>('/payme-subscribe');
+        data = await api<History>(historyPath);
         if (!alive.current || working.current || currentEpoch !== epoch.current) return;
       }
       if (terms.current && terms.current !== data.settings.terms_version) {
@@ -58,9 +65,10 @@ export function PaymeCardCheckout() {
       }
       terms.current = data.settings.terms_version;
       setHistory(data);
-      const current = data.orders.find(item => item.id === selected.current && item.environment === data.settings.environment) || data.orders.find(item => item.environment === data.settings.environment && activeStatuses.includes(item.status));
+      const current = data.orders.find(item => item.id === selected.current && item.environment === data.settings.environment) || data.orders.find(item => item.environment === data.settings.environment && (activeStatuses.includes(item.status) || (purchase && item.status === 'paid')));
       if (current) {
         select(current);
+        if (purchase && current.environment === 'live' && current.status === 'paid' && notified.current !== current.id) { notified.current = current.id; paidCallback.current?.(); }
         if (!current.can_pay) { token.current = ''; setCode(''); }
         setStage(previous => refreshedCheckoutStage(previous, current.can_pay, Boolean(token.current)));
       }
@@ -94,7 +102,7 @@ export function PaymeCardCheckout() {
     await run(async () => {
       key.current ||= newKey();
       const item = order?.can_pay ? order : await post<Order>('/payme-subscribe/create', {
-        request_key: key.current, accepted_terms: true, terms_version: history.settings.terms_version,
+        request_key: key.current, accepted_terms: true, terms_version: history.settings.terms_version, ...(testHandle ? { test: testHandle } : {}),
       });
       if (!alive.current) return;
       select(item);
@@ -126,28 +134,28 @@ export function PaymeCardCheckout() {
   function restart() { ++epoch.current; clearCard(); select(null); key.current = ''; setAccepted(false); setStage('card'); setError(''); }
   return <section className="card payment-panel payme-card-panel" aria-label="Payme karta bilan to‘lov">
     <div className="payme-card-heading"><div><span className="eyebrow">{history ? live ? 'PAYME · HAQIQIY TO‘LOV' : 'PAYME · SANDBOX' : 'PAYME'}</span><h2>Karta bilan to‘lov</h2></div><img src="/payme.svg" alt="Payme" width="88" height="28" /></div>
-    {history && <p>{live ? '1 000 so‘m · kartadan haqiqiy pul yechiladi' : '1 000 so‘m · haqiqiy pul yechilmaydi'}</p>}
+    {history && <p><strong>{amountText}</strong> · {live ? 'bir martalik to‘lov' : 'haqiqiy pul yechilmaydi'}</p>}
     {error && <Alert>{error}<button className="quiet" disabled={busy} onClick={() => { setError(''); void refresh(); }}>Holatni tekshirish</button></Alert>}
     {!history ? !error && <Loading label="Payme yuklanmoqda…" /> : <>
-      <p className="payme-sandbox-notice">{live ? 'Haqiqiy to‘lov. Bu tekshiruv test yoki obunani ochmaydi.' : 'Faqat sinov kartasi. Test yoki obuna ochilmaydi.'}</p>
+      <p className="payme-sandbox-notice">{purchase ? live ? 'To‘lov tasdiqlangach shu test ochiladi.' : 'Sandbox sinovi. Haqiqiy testga kirish ochilmaydi.' : live ? 'Haqiqiy to‘lov. Bu tekshiruv test yoki obunani ochmaydi.' : 'Faqat sinov kartasi. Test yoki obuna ochilmaydi.'}</p>
       {order && <div className={'payme-order-state payment-' + order.status} role="status"><Icon name={issue ? 'help' : order.status === 'paid' || order.status === 'refunded' ? 'check' : 'file'} size={20} /><div><strong>{issue?.title || messages[order.status] || 'Payme holati tekshirilmoqda'}</strong><small>{order.environment === 'live' ? 'Haqiqiy to‘lov' : 'Sandbox'} · Buyurtma: {order.id}</small></div></div>}
       {issue && <Alert tone="warning">{issue.detail}<button className="quiet" disabled={busy} onClick={() => void refresh()}>Holatni tekshirish</button></Alert>}
       {(!order || order.can_pay) && stage === 'card' && history.settings.enabled && <form className="payme-card-form" onSubmit={event => void start(event)} autoComplete="off">
         <label>Karta raqami<input aria-label="Karta raqami" inputMode="numeric" autoComplete="off" value={number.replace(/(.{4})/g, '$1 ').trim()} onChange={event => setNumber(cardDigits(event.target.value))} placeholder="0000 0000 0000 0000" disabled={busy} required /></label>
         <label>Amal qilish muddati<input aria-label="Amal qilish muddati" className="payme-expiry" inputMode="numeric" autoComplete="off" value={expire.length > 2 ? expire.slice(0, 2) + '/' + expire.slice(2) : expire} onChange={event => setExpire(expiryDigits(event.target.value))} placeholder="OO/YY" disabled={busy} required /></label>
         <details className="payment-terms"><summary>{live ? 'To‘lov shartlari' : 'Sinov shartlari'}</summary><p>{history.settings.terms_text}</p></details>
-        <label className="payment-consent"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} disabled={busy} /><span>{live ? 'Kartadan 1 000 so‘m yechilishiga roziman. Karta egasining ruxsati bor.' : 'Karta egasining ruxsati bor. Sinov shartlariga roziman.'}</span></label>
+        <label className="payment-consent"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} disabled={busy} /><span>{live ? `Kartadan ${amountText} yechilishiga roziman. Karta egasining ruxsati bor.` : 'Karta egasining ruxsati bor. Sinov shartlariga roziman.'}</span></label>
         <button className="full-width" disabled={busy || !accepted || !validCard(number, expire)}>{busy ? 'Payme bilan bog‘lanmoqda…' : 'SMS kodini olish'}<Icon name="send" size={17} /></button>
       </form>}
       {stage === 'code' && order?.can_pay && <form className="payme-card-form" onSubmit={event => void confirm(event)} autoComplete="off"><p>{phone || 'Karta egasining telefoniga'} yuborilgan SMS kodini kiriting.</p><label>SMS kodi<input aria-label="SMS kodi" autoFocus inputMode="numeric" autoComplete="one-time-code" value={code} onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" disabled={busy} required /></label>
-        <button className="full-width success-action" disabled={busy || !/^\d{6}$/.test(code)}>{busy ? 'Tasdiqlanmoqda…' : live ? '1 000 so‘m to‘lash' : '1 000 so‘m · Sinovni tasdiqlash'}</button>
+        <button className="full-width success-action" disabled={busy || !/^\d{6}$/.test(code)}>{busy ? 'Tasdiqlanmoqda…' : live ? `${amountText} to‘lash` : `${amountText} · Sinovni tasdiqlash`}</button>
         <div className="actions"><button type="button" className="quiet" disabled={busy || smsWait > 0} onClick={() => void run(async () => { setPhone(await sendCardCode(connection(), token.current)); setSmsWait(60); })}>{smsWait ? `Yangi kod · ${smsWait}s` : 'Kodni qayta yuborish'}</button><button type="button" className="quiet" disabled={busy} onClick={() => { clearCard(); setStage('card'); }}>Boshqa karta</button></div>
       </form>}
       {stage === 'status' && order?.can_pay && <button className="secondary full-width" disabled={busy} onClick={() => setStage('card')}>Kartani qayta kiritish</button>}
       {!issue && order && ['creating', 'pending', 'cancelling'].includes(order.status) && <p className="muted">Natija tekshirilmoqda. Qayta to‘lov boshlamang; bu oynani keyinroq ochsangiz ham holat saqlanadi.</p>}
       {order?.status === 'review' && <p className="muted">Qayta to‘lov boshlamang. Buyurtma raqami bilan yordamga yozing.</p>}
       {order?.can_cancel && <button className="quiet" disabled={busy} onClick={() => void run(async () => { clearCard(); setStage('status'); select(await post('/payme-subscribe/cancel', { order_id: order.id })); })}>{order.status === 'paid' ? 'To‘lovni qaytarish' : 'Buyurtmani bekor qilish'}</button>}
-      {order && ['paid', 'cancelled', 'refunded'].includes(order.status) && history.settings.enabled && <button className="secondary" disabled={busy} onClick={restart}>Yangi tekshiruv</button>}
+      {order && (purchase ? ['cancelled', 'refunded'] : ['paid', 'cancelled', 'refunded']).includes(order.status) && history.settings.enabled && <button className="secondary" disabled={busy} onClick={restart}>{purchase ? 'Qayta urinish' : 'Yangi tekshiruv'}</button>}
       {!history.settings.enabled && <p className="muted">Yangi karta to‘lovlari o‘chirilgan.</p>}
       <p className="payme-data-note">Karta raqami va SMS kodi bevosita Payme’ga yuboriladi. Basirat ularni saqlamaydi. Karta egasi to‘lovni tasdiqlashi kerak.</p>
       <div className="payme-powered"><span>Powered by Payme</span><a href="https://cdn.payme.uz/terms/main.html" target="_blank" rel="noreferrer">Payme ofertasi</a></div>
