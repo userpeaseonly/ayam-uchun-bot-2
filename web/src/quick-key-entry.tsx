@@ -61,12 +61,12 @@ export function QuickKeyEntry({ slots, apply, pending, disabled = false, default
           if (event.key === 'ArrowDown' && slot.labels.length) { event.preventDefault(); next(index + 1); }
         },
       };
-      return <label className={'quick-key-row' + (slot.labels.length ? '' : ' quick-key-open')} key={slot.id} data-key-number={slot.number}><span>{slot.number}{slot.part && <small>{slot.part}</small>}</span>{slot.labels.length
+      return <div className={'quick-key-row' + (slot.labels.length ? '' : ' quick-key-open')} key={slot.id} data-key-number={slot.number}>{configure ? <button type="button" className="icon-button quick-configure" disabled={disabled} aria-label={`${slotLabel(slot)} turini va javoblarini o‘zgartirish`} onClick={() => configure(slot.number)}><strong>{slot.number}{slot.part && <small>{slot.part}</small>}</strong><Icon name="settings" size={12} /></button> : <span>{slot.number}{slot.part && <small>{slot.part}</small>}</span>}{slot.labels.length
         ? <input {...shared} autoComplete="off" autoCapitalize="characters" maxLength={1} placeholder={slot.labels.join(' / ')} ref={node => { if (node) inputs.current.set(slot.id, node); else inputs.current.delete(slot.id); }}
           onFocus={event => event.currentTarget.select()}
           onChange={e => { const value = e.target.value.toUpperCase(); update(slot, value); if (slot.labels.includes(value)) next(index + 1); }}
           onPaste={event => { const value = event.clipboardData.getData('text'); if (value.trim().length > 1) { event.preventDefault(); setText(value); setStartId(slot.id); setPasteOpen(true); } }} />
-        : <textarea {...shared} rows={Math.min(4, Math.max(1, value.split('\n').length))} placeholder={slot.part ? `${slot.part}) Javob` : 'To‘g‘ri javob'} ref={node => { if (node) inputs.current.set(slot.id, node); else inputs.current.delete(slot.id); }} onChange={e => update(slot, e.target.value)} />}</label>;
+        : <textarea {...shared} rows={Math.min(4, Math.max(1, value.split('\n').length))} placeholder={slot.part ? `${slot.part}) Javob` : 'To‘g‘ri javob'} ref={node => { if (node) inputs.current.set(slot.id, node); else inputs.current.delete(slot.id); }} onChange={e => update(slot, e.target.value)} />}</div>;
     })}</div>
   </details>;
 }

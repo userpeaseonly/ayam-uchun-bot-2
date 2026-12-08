@@ -366,6 +366,11 @@ async def answer_key_draft(request):
     return web.json_response(await save_key_draft(owner, data.get('draft'), data.get('revision')))
 
 
+async def answer_key_copy(request):
+    from services.answer_key_service import copy_key_to_draft
+    return web.json_response(await copy_key_to_draft(int(request.match_info['test_id']), user(request)['id']))
+
+
 async def results(request):
     result = await platform.teacher_results(int(request.match_info["test_id"]), user(request)["id"])
     decorate(request, [result["test"]])
@@ -581,6 +586,7 @@ def create_web_app():
         web.get('/api/teacher/answer-key-draft', answer_key_draft),
         web.put('/api/teacher/answer-key-draft', answer_key_draft),
         web.post('/api/teacher/answer-keys', answer_key_create),
+        web.post('/api/teacher/tests/{test_id}/answer-key-copy', answer_key_copy),
         web.get("/api/teacher/imports", imports), web.post("/api/teacher/imports", imports),
         web.get("/api/teacher/imports/{import_id}", import_detail), web.put("/api/teacher/imports/{import_id}", import_detail),
         web.post("/api/teacher/imports/{import_id}/explanations", upload_explanation),

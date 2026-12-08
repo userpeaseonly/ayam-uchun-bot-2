@@ -4,13 +4,25 @@ import type { Answers, Results, StudentQuestion, Visibility } from './types';
 import { Alert, Icon, Loading, PageHeading, useConfirmation, useExitGuard, useTelegramBack } from './ui';
 import { QuickKeyEntry } from './quick-key-entry';
 import type { KeyEdit, KeySlot } from './quick-keys';
+import { alternatives, blankKeyRow as blank, msKeyRows, splitAlternatives, type KeyRow } from './answer-key-format';
 import './answer-key.css';
 
-type KeyRow = { kind: 'choice' | 'open' | 'parts'; answer: string; optionCount: number; accepted: string; a: string; b: string };
 type KeyDraft = { title: string; visibility: Visibility; rows: KeyRow[]; request_key: string; paste_text: string; paste_start: string };
-const blank = (): KeyRow => ({ kind: 'choice', answer: '', optionCount: 4, accepted: '', a: '', b: '' });
-const alternatives = (text: string) => text.split('\n').map(s => s.trim()).filter(Boolean);
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Amal bajarilmadi.';
+
+function AlternativeEditor({ label, value, onChange }: { label: string; value: string; onChange(value: string): void }) {
+  const [text, setText] = useState('');
+  const [separator, setSeparator] = useState<'slash' | 'comma' | 'newline'>('slash');
+  const [importOpen, setImportOpen] = useState(false);
+  const items = value.split('\n');
+  const preview = splitAlternatives(text, separator);
+  function setItem(index: number, next: string) { onChange(items.map((item, i) => i === index ? next.replace(/[\r\n]/g, ' ') : item).join('\n')); }
+  return <div className="alternative-editor"><strong>{label}</strong><p className="field-hint">Har bir to‘g‘ri javobni alohida kiriting.</p>
+    {items.map((item, index) => <div className="alternative-row" key={index}><input aria-label={`${label} ${index + 1}`} value={item} maxLength={1000} onChange={event => setItem(index, event.target.value)} />{items.length > 1 && <button type="button" className="icon-button" aria-label={`${index + 1}-muqobil javobni o‘chirish`} onClick={() => onChange(items.filter((_, i) => i !== index).join('\n'))}><Icon name="close" size={16} /></button>}</div>)}
+    <div className="actions"><button type="button" className="secondary" onClick={() => onChange(value + '\n')}>Muqobil javob qo‘shish</button><button type="button" className="quiet" aria-expanded={importOpen} onClick={() => { if (!importOpen) setText(value); setImportOpen(!importOpen); }}>Ro‘yxatdan ajratish</button></div>
+    {importOpen && <div className="alternative-import"><label className="field">Javoblar ro‘yxati<textarea rows={3} value={text} onChange={e => setText(e.target.value)} /></label><label className="field">Ajratuvchi<select value={separator} onChange={e => setSeparator(e.target.value as typeof separator)}><option value="slash">/ belgi</option><option value="comma">Vergul</option><option value="newline">Yangi qator</option></select></label><p className="field-hint">Ajratishdan oldin har bir variantni tekshiring.</p>{preview.length > 0 && <ul>{preview.map((item, index) => <li key={index}>{item}</li>)}</ul>}<button type="button" className="secondary" disabled={preview.length < 2} onClick={() => { onChange(preview.join('\n')); setText(''); setImportOpen(false); }}>Javoblarni shu variantlarga almashtirish</button></div>}
+  </div>;
+}
 
 export function AnswerKeyEditor({ back, published }: { back(): void; published(id: number): void }) {
   const [title, setTitle] = useState('');
@@ -18,6 +30,7 @@ export function AnswerKeyEditor({ back, published }: { back(): void; published(i
   const [rows, setRows] = useState<KeyRow[]>(Array.from({ length: 5 }, blank));
   const [configurationNumber, setConfigurationNumber] = useState(1);
   const [configurationOpen, setConfigurationOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [quickPending, setQuickPending] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -120,8 +133,11 @@ export function AnswerKeyEditor({ back, published }: { back(): void; published(i
     const missing = rows.findIndex(row => row.kind === 'choice' ? !row.answer : row.kind === 'open' ? !alternatives(row.accepted).length : !alternatives(row.a).length || !alternatives(row.b).length);
     if (missing >= 0) { setError(`${missing + 1}-savolning javob kalitini to‘ldiring.`); const field = document.querySelector<HTMLElement>(`[data-key-number="${missing + 1}"] input, [data-key-number="${missing + 1}"] textarea, [data-key-number="${missing + 1}"] button`); field?.scrollIntoView({ block: 'center' }); field?.focus(); return; }
     if (rows.filter(row => row.kind !== 'choice').length > 9) { setError('Ko‘pi bilan 9 ta ochiq yoki a/b savol mumkin.'); return; }
-    if (!await confirm({ title: 'Testni e’lon qilish', description: `${title.trim()} · ${rows.length} ta savol · ${visibility === 'public' ? 'Barcha uchun ochiq' : 'Faqat havola orqali'}. E’lon qilingach javob kaliti o‘zgarmaydi.`, action: 'Testni e’lon qilish' })) return;
-    publishing.current = true; setBusy(true);
+    setPreviewOpen(true); requestAnimationFrame(() => document.getElementById('key-publication-preview')?.scrollIntoView({ block: 'start' })); return;
+  }
+  async function confirmPublish() {
+    if (!await confirm({ title: 'Testni e’lon qilish', description: 'Javob kalitini tekshirdingizmi? E’lon qilingach ushbu sessiya o‘zgarmaydi.', action: 'Testni e’lon qilish' })) return;
+    setPreviewOpen(false); publishing.current = true; setBusy(true);
     try {
       const key = payload(); const serialized = JSON.stringify(key);
       if (requestPayload.current !== null && requestPayload.current !== serialized) requestKey.current = crypto.randomUUID().replaceAll('-', '');
@@ -140,17 +156,18 @@ export function AnswerKeyEditor({ back, published }: { back(): void; published(i
     <fieldset className="editor-fields" disabled={busy}>
       <section className="card key-settings"><label className="field">Test nomi<input maxLength={300} value={title} onChange={e => setTitle(e.target.value)} placeholder="Masalan: Ona tili · 1-variant" /></label>
         <div className="key-settings-row"><label className="field">Savollar soni<select value={rows.length} onChange={e => void count(Number(e.target.value))}>{Array.from({ length: 40 }, (_, i) => <option key={i + 5} value={i + 5}>{i + 5}</option>)}</select></label><label className="field">Ko‘rinish<select value={visibility} onChange={e => setVisibility(e.target.value as Visibility)}><option value="public">Barcha uchun ochiq</option><option value="unlisted">Faqat havola orqali</option></select></label></div>
-        <button className="secondary" onClick={async () => { if (!(rows.some(row => row.answer || row.accepted || row.a || row.b) || paste.text.trim()) || await confirm({ title: 'MS shakliga o‘tilsinmi?', description: 'Hozirgi kalit o‘rniga 35 ta variantli va 9 ta a/b savol yaratiladi.', action: 'MS shaklini tanlash' })) setRows(Array.from({ length: 44 }, (_, i) => ({ ...blank(), kind: i < 35 ? 'choice' : 'parts' }))); }}>MS: 35 variantli + 9 a/b</button>
+        <button className="secondary" onClick={async () => { if (!(rows.some(row => row.answer || row.accepted || row.a || row.b) || paste.text.trim()) || await confirm({ title: 'MS shakliga o‘tilsinmi?', description: 'Hozirgi kalit o‘rniga 35 ta variantli, 4 ta ochiq va 5 ta a/b savol yaratiladi.', action: 'MS shaklini tanlash' })) setRows(msKeyRows()); }}>MS: 35 variantli · 4 ochiq · 5 a/b</button>
       </section>
       <section className="card key-entry-card"><QuickKeyEntry slots={quickSlots} apply={applyQuick} pending={setQuickPending} disabled={busy} defaultOpen initialPaste={initialPaste} pasteChanged={setPaste} configure={number => { setConfigurationNumber(number); setConfigurationOpen(true); requestAnimationFrame(() => document.getElementById('key-configuration')?.scrollIntoView({ block: 'start' })); }} /></section>
       <details id="key-configuration" className="card key-configuration" open={configurationOpen} onToggle={event => setConfigurationOpen(event.currentTarget.open)}><summary>Savol turi va muqobil javoblar</summary>
       <label className="field">Qaysi savol?<select value={Math.min(configurationNumber, rows.length)} onChange={event => setConfigurationNumber(Number(event.target.value))}>{rows.map((_, i) => <option key={i} value={i + 1}>{i + 1}-savol</option>)}</select></label>
-      <p className="field-hint">Ochiq javoblar kalit bilan solishtiriladi. Muqobil to‘g‘ri javoblarni yangi qatordan yozing. a va b alohida tekshiriladi.</p>
+      <p className="field-hint">Ochiq javoblar kalit bilan solishtiriladi. Muqobil to‘g‘ri javoblarni alohida qo‘shing. a va b alohida tekshiriladi.</p>
       <div className="key-rows">{rows.map((row, i) => i + 1 === Math.min(configurationNumber, rows.length) ? <section className="key-row" key={i} id={`key-${i + 1}`}>
         <div className="key-row-heading"><strong>{i + 1}-savol</strong><select aria-label={`${i + 1}-savol turi`} value={row.kind} onChange={e => change(i, { kind: e.target.value as KeyRow['kind'] })}><option value="choice">Variantli</option><option value="open">Ochiq javob</option><option value="parts">a / b</option></select></div>
-        {row.kind === 'choice' ? <><label className="key-option-count">Variantlar<select aria-label={`${i + 1}-savol variantlar soni`} value={row.optionCount} onChange={e => { const n = Number(e.target.value); change(i, { optionCount: n, answer: 'ABCDEF'.slice(0, n).includes(row.answer) ? row.answer : '' }); }}><option value={4}>A–D</option><option value={5}>A–E</option><option value={6}>A–F</option></select></label><div className="sheet-choices" role="group" aria-label={`${i + 1}-savol to‘g‘ri javobi`}>{'ABCDEF'.slice(0, row.optionCount).split('').map(label => <button key={label} aria-pressed={row.answer === label} className={row.answer === label ? 'selected' : 'secondary'} onClick={() => change(i, { answer: label })}>{label}</button>)}</div></> : row.kind === 'open' ? <label className="field">Qabul qilinadigan javoblar<textarea rows={2} value={row.accepted} onChange={e => change(i, { accepted: e.target.value })} /></label> : <div className="key-parts">{(['a', 'b'] as const).map(part => <label className="field" key={part}>{part}) Javoblar<textarea rows={2} value={row[part]} onChange={e => change(i, { [part]: e.target.value })} /></label>)}</div>}
+        {row.kind === 'choice' ? <><label className="key-option-count">Variantlar<select aria-label={`${i + 1}-savol variantlar soni`} value={row.optionCount} onChange={e => { const n = Number(e.target.value); change(i, { optionCount: n, answer: 'ABCDEF'.slice(0, n).includes(row.answer) ? row.answer : '' }); }}><option value={4}>A–D</option><option value={5}>A–E</option><option value={6}>A–F</option></select></label><div className="sheet-choices" role="group" aria-label={`${i + 1}-savol to‘g‘ri javobi`}>{'ABCDEF'.slice(0, row.optionCount).split('').map(label => <button key={label} aria-pressed={row.answer === label} className={row.answer === label ? 'selected' : 'secondary'} onClick={() => change(i, { answer: label })}>{label}</button>)}</div></> : row.kind === 'open' ? <AlternativeEditor label="Qabul qilinadigan javoblar" value={row.accepted} onChange={value => change(i, { accepted: value })} /> : <div className="key-parts">{(['a', 'b'] as const).map(part => <AlternativeEditor key={part} label={`${part}) Javoblar`} value={row[part]} onChange={value => change(i, { [part]: value })} />)}</div>}
       </section> : null)}</div></details>
     </fieldset>
+    {previewOpen && <section id="key-publication-preview" className="card key-preview" aria-label="Nashrdan oldin javob kaliti"><h2>Nashrdan oldin tekshiring</h2><p>Har bir javob va savol turini tekshiring. O‘quvchiga faqat mos javob maydonlari ko‘rinadi. Vergul yoki / bitta javobning bir qismi sifatida saqlanadi; muqobil javoblarni alohida qo‘shing.</p><ol>{rows.map((row, index) => <li key={index}><strong>{index + 1}. {row.kind === 'choice' ? `Variantli (A–${'ABCDEF'[row.optionCount - 1]})` : row.kind === 'open' ? 'Ochiq' : 'a / b'}</strong><span>{row.kind === 'choice' ? row.answer : row.kind === 'open' ? alternatives(row.accepted).join(' · ') : `a) ${alternatives(row.a).join(' · ')}; b) ${alternatives(row.b).join(' · ')}`}</span></li>)}</ol><div className="actions"><button type="button" className="secondary" onClick={() => setPreviewOpen(false)}>Tahrirlash</button><button type="button" onClick={() => void confirmPublish()} disabled={busy}>Tasdiqlash va e’lon qilish</button></div></section>}
     <footer className="sticky attempt-footer"><span className="key-save-status" role="status">{dirty ? saveState === 'Saqlanmadi' ? saveState : 'Saqlanmoqda…' : saveState}<small>{ready}/{rows.length} javob kiritilgan</small></span><button className="success-action" disabled={busy} onClick={() => void publish()}>{busy ? publishing.current ? 'E’lon qilinmoqda…' : 'Saqlanmoqda…' : 'Testni e’lon qilish'}<Icon name="check" size={17} /></button></footer>
   </div>;
 }

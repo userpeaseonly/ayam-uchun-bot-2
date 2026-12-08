@@ -29,3 +29,14 @@
 @media(max-width:640px) { .refined-ui main .answer-key-editor .key-entry-card { padding:14px; } }
 @media(max-width:370px) { .refined-ui main .answer-key-editor .key-entry-card { padding:10px; } }
 @media(max-width:400px) { .sheet-choices { gap:6px; } .sheet-choices button { min-width:44px; padding:8px; } .key-parts { grid-template-columns:1fr; gap:12px; } .key-settings-row { gap:10px; } }
+
+.alternative-editor { display:grid; gap:8px; min-width:0; }
+.alternative-editor .field-hint { margin:0; }
+.alternative-row { display:flex; align-items:center; gap:8px; }
+.alternative-row input { min-width:0; flex:1; }
+.alternative-row button { min-width:44px; min-height:44px; }
+.alternative-import { display:grid; gap:10px; padding:12px; border:1px solid var(--line); border-radius:12px; }
+.alternative-import ul { margin:0; padding-left:24px; overflow-wrap:anywhere; }
+.key-preview ol { max-height:50vh; overflow:auto; padding-left:0; list-style:none; }
+.key-preview li { padding:6px 0; }
+.key-preview li span { display:block; overflow-wrap:anywhere; }

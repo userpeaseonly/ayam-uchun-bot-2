@@ -201,3 +201,64 @@ async def test_teacher_draft_http_identity_csrf_and_invalid_data(platform_db):
         assert await (await client.get('/api/teacher/answer-key-draft')).json() == dict(revision=0, draft=None)
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+async def test_explicit_alternatives_match_each_variant_and_preserve_literal_punctuation(platform_db):
+    data = key_data()
+    data['questions'][3]['accepted_answers'] = ['ichra', 'da', 'ICHRA', '1/2', 'ega, kesim']
+    data['questions'][4]['parts'][0]['accepted_answers'] = ['va', 'hamda', 'VA']
+    tid = await create_answer_key(111, data, uuid.uuid4().hex)
+    test = await platform.load_test((await catalog.summary(tid, 111))['public_id'])
+    document = json.loads(test['document_json'])
+    assert document['questions'][3]['accepted_answers'] == ['ichra', 'da', '1/2', 'ega, kesim']
+    assert document['questions'][4]['parts'][0]['accepted_answers'] == ['va', 'hamda']
+    cases = [('ICHRA', 'HAMDA', 1, 0.5), (' da ', 'va', 1, 0.5),
+             ('1/2', 'xato', 1, 0), ('ega, kesim', 'hamda', 1, 0.5),
+             ('1', 'xato', 0, 0), ('ega', 'hamda', 0, 0.5)]
+    for index, (answer, part, expected, credit) in enumerate(cases):
+        uid = 2000 + index
+        await platform.submit_answers(tid, dict(id=uid), {'4': answer, '5': {'a': part, 'b': ''}})
+        result = await platform.submission_result(tid, uid)
+        assert result['answers'][3]['credit'] == expected
+        assert result['answers'][4]['credit'] == credit
+        assert 'score' not in result and 'rank' not in result
+
+
+@pytest.mark.asyncio
+async def test_copy_published_key_to_draft_is_owner_only_and_preserves_results(platform_db):
+    from services.answer_key_service import copy_key_to_draft, load_key_draft
+    test = await created()
+    await platform.submit_answers(test['id'], dict(id=999), {'4': 'affiks'})
+    await run_test_analytics_and_scoring(test['id'], finish=True, owner_id=111)
+    before = await platform.submission_result(test['id'], 999)
+    with pytest.raises(platform.PlatformError):
+        await copy_key_to_draft(test['id'], 222)
+    assert (await load_key_draft(222))['draft'] is None
+    await copy_key_to_draft(test['id'], 111)
+    draft = (await load_key_draft(111))['draft']
+    assert draft['rows'][3]['accepted'] == 'qo‘shimcha\naffiks'
+    assert draft['rows'][4]['kind'] == 'parts' and draft['rows'][4]['a'] == 'suv'
+    with pytest.raises(platform.PlatformError) as error:
+        await copy_key_to_draft(test['id'], 111)
+    assert error.value.status == 409
+    assert (await load_key_draft(111))['draft'] == draft
+    assert await platform.submission_result(test['id'], 999) == before
+    assert (await platform.load_test(test['public_id']))['status'] == 'finished'
+
+
+@pytest.mark.asyncio
+async def test_copy_key_http_requires_owner(platform_db):
+    test = await created()
+    client = TestClient(TestServer(create_web_app())); await client.start_server()
+    try:
+        path = f"/api/teacher/tests/{test['id']}/answer-key-copy"
+        assert (await client.post(path)).status == 401
+        client.session.cookie_jar.update_cookies({'ayam_session': make_session(dict(id=222))})
+        assert (await client.post(path)).status == 404
+        client.session.cookie_jar.update_cookies({'ayam_session': make_session(dict(id=111))})
+        assert (await client.post(path)).status == 200
+        assert (await (await client.get('/api/teacher/answer-key-draft')).json())['draft']['title'] == test['title']
+        assert (await client.post(path)).status == 409
+    finally:
+        await client.close()

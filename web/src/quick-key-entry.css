@@ -29,3 +29,5 @@
 .quick-key-tap-row .quick-configure { flex:0 0 44px; flex-direction:column; gap:2px; min-width:44px; color:var(--plum); border:1px solid var(--line); background:var(--pink-light); padding:4px; }
 @media(min-width:641px) { .quick-key-tap-row > div.extended-choices { grid-template-columns:repeat(6,44px); } }
 .refined-ui main .quick-key-tap-row .quick-configure { min-height:44px; }
+
+.quick-key-row .quick-configure { flex:0 0 44px; min-width:44px; min-height:44px; display:flex; flex-direction:column; gap:2px; color:var(--plum); background:var(--pink-light); border:1px solid var(--line); padding:3px; }
